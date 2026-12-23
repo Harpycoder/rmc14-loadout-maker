@@ -458,6 +458,13 @@ export function App({
             </button>
           </div>
         </div>
+        <aside className="alpha-notice" aria-label="Release status">
+          <strong>Public alpha</strong>
+          <span>
+            Loadout Maker is still in development. Expect bugs and changes.
+            Double-check gear and pickup sources in-game.
+          </span>
+        </aside>
         {notice && (
           <div className="notice" role="status">
             <span>{notice}</span>
