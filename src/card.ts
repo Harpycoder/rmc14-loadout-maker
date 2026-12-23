@@ -20,7 +20,7 @@ import {
   gearIcon,
   gearLabel,
 } from "./types";
-import { fit, footprintEdges, gridGeometry, type Cell } from "./packing";
+import { emptyStorageSlots, fit, footprintEdges, gridGeometry } from "./packing";
 export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob),
     a = document.createElement("a");
@@ -380,11 +380,14 @@ export async function exportCard(
       bounds = gridGeometry(layout.grid),
       gx = x + 14,
       gy = y + 54;
-    const paint = (point: Cell, fill: string) => {
-      const [u, v] = bounds.position(point);
-      rect(gx + u * cell, gy + v * cell, cell - 1, cell - 1, fill);
-    };
-    for (const point of layout.grid) paint(point, "#36454f");
+    for (const { x, y, width, height } of emptyStorageSlots(layout))
+      rect(
+        gx + (x - 1) * cell,
+        gy + (y - 1) * cell,
+        width * cell - 1,
+        height * cell - 1,
+        "#36454f",
+      );
     for (const placement of layout.placements) {
       const edges = footprintEdges(placement.cells);
       for (const point of placement.cells) {

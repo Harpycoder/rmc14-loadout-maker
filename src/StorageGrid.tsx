@@ -7,7 +7,7 @@ import {
 } from "react";
 import { Sprite } from "./ui";
 import { itemName, type Gear, type Catalog } from "./types";
-import { footprintEdges, gridGeometry, type Cell, type fit } from "./packing";
+import { emptyStorageSlots, footprintEdges, gridGeometry, type Cell, type fit } from "./packing";
 
 type Position = { index: number; copy: number };
 type DropTarget = { key: string; position?: Position; area: DOMRect };
@@ -98,32 +98,7 @@ export function StorageGrid({
   const bounds = gridGeometry(layout.grid);
   const { columns, rows } = bounds;
   const position = (cell: Cell) => bounds.position(cell).map((n) => n + 1);
-  const occupied = new Set(
-    layout.placements.flatMap((p) => p.cells.map((cell) => cell.join(","))),
-  );
-  const empty = layout.grid
-    .map(position)
-    .filter((_, index) => !occupied.has(layout.grid[index].join(",")))
-    .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-  const unpaired = new Set(empty.map((cell) => cell.join(",")));
-  const emptySlots = empty.flatMap(([x, y]) => {
-    if (!unpaired.has([x, y].join(","))) return [];
-    const [slotWidth, slotHeight] = layout.fixed || [columns, rows];
-    const maxWidth = slotWidth - ((x - 1) % slotWidth);
-    const maxHeight = slotHeight - ((y - 1) % slotHeight);
-    let width = 1,
-      height = 1;
-    while (width < maxWidth && unpaired.has([x + width, y].join(","))) width++;
-    const offsets = Array.from({ length: width }, (_, dx) => x + dx);
-    while (
-      height < maxHeight &&
-      offsets.every((col) => unpaired.has([col, y + height].join(",")))
-    )
-      height++;
-    for (let dy = 0; dy < height; dy++)
-      for (const col of offsets) unpaired.delete([col, y + dy].join(","));
-    return [{ x, y, width, height }];
-  });
+  const emptySlots = emptyStorageSlots(layout);
   const draggedItem = moving && actualContents?.[moving.from.index];
   return (
     <div className="storage-layout">
