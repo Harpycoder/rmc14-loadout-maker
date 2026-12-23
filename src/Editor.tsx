@@ -1,0 +1,851 @@
+import { useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Minus,
+  PackageOpen,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { Dialog, Sprite } from "./ui";
+import { canAttachWebbing, fit, fitsBootSlot } from "./packing";
+import { routes } from "./checklist";
+import { StorageGrid } from "./StorageGrid";
+import { canEquip, slotRequirement } from "./inventory";
+import {
+  gear,
+  bootItem,
+  bootSocket,
+  fitsMount,
+  itemLabelLimit,
+  hands,
+  itemName,
+  label,
+  slots,
+  wornWebbing,
+  mountLabel,
+  type Build,
+  type Catalog,
+  type Gear,
+  type GearLocation,
+  type GearStep,
+  type Rule,
+} from "./types";
+function describeRule(rule?: Rule) {
+  const display = (key: string) =>
+    key === "Brutepack"
+      ? "Medical gauze (Brutepack)"
+      : key.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return [
+    ...(rule?.tags || []),
+    ...(rule?.components || []),
+    ...(rule?.sizes || []),
+  ]
+    .map(display)
+    .join(rule?.requireAll ? " + " : ", ");
+}
+export type Target = Omit<GearLocation, "trail"> & { trail?: GearStep[] };
+function ItemLabelEditor({
+  name,
+  value,
+  placeholder,
+  onChange,
+}: {
+  name: string;
+  value?: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="item-label-editor">
+      <button
+        type="button"
+        className="textbtn"
+        aria-expanded={editing}
+        aria-label={
+          (editing ? "Close label editor" : "Edit label") +
+          (name === "Item label" ? "" : " for " + name)
+        }
+        onClick={() => setEditing(!editing)}
+      >
+        {editing ? "Done" : value ? "Label: " + value : "Add label"}
+      </button>
+      {editing && (
+        <input
+          type="text"
+          autoFocus
+          className="packed-label"
+          aria-label={name}
+          maxLength={itemLabelLimit}
+          value={value || ""}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </div>
+  );
+}
+export function Editor({
+  c,
+  b,
+  target,
+  update,
+  close,
+}: {
+  c: Catalog;
+  b: Build;
+  target: Target;
+  update: (b: Build) => boolean;
+  close: () => void;
+}) {
+  const [trail, setTrail] = useState<GearStep[]>(target.trail || []),
+    [mode, setMode] = useState<"view" | "swap" | "pack" | "mount" | "webbing">(
+      "view",
+    ),
+    [mount, setMount] = useState(""),
+    [query, search] = useState("");
+  const slot =
+    target.group === "hands" ? hands[target.key] : slots[target.key][0];
+  const top = b[target.group][target.key];
+  const requirement =
+    target.group === "slots" && !trail.length
+      ? slotRequirement(target.key, b.slots)
+      : undefined;
+  function at(root: Gear | undefined, edit = false) {
+    for (const step of trail) {
+      if (!root) return;
+      if (step === "webbing") {
+        const webbing = wornWebbing(c, root);
+        if (edit && webbing) root.webbing = webbing;
+        root = webbing;
+      } else root = root.contents?.[step];
+    }
+    return root;
+  }
+  const current = at(top),
+    item = current && c.items[current.id];
+  const installed = trail.at(-1) === "webbing";
+  const storage = installed ? item?.attachedStorage : item?.storage;
+  const packedBoot = current && bootItem(c, current);
+  const webbing = current && wornWebbing(c, current);
+  const wornGear = Object.values(b.slots);
+  const blocked =
+    target.group === "slots" &&
+    wornGear.some((g) => c.items[g.id]?.blocksWebbing);
+  const picking = !current || mode !== "view";
+  const change = (fn: (g: Gear) => void) => {
+    const next = structuredClone(b);
+    const targetGear = at(next[target.group][target.key], true);
+    if (!targetGear) return false;
+    fn(targetGear);
+    return update(next);
+  };
+  function previewReorder(
+    from: { index: number; copy: number },
+    to?: { index: number; copy: number },
+  ) {
+    if (!current?.contents) return;
+    const order = current.contents.flatMap((item, index) =>
+      Array.from({ length: item.q }, (_, copy) => ({ item, index, copy })),
+    );
+    const find = (position: typeof from) =>
+      order.findIndex(
+        (p) => p.index === position.index && p.copy === position.copy,
+      );
+    const start = find(from),
+      end = to ? find(to) : order.length - 1;
+    if (start < 0 || end < 0 || start === end) return;
+    const [moved] = order.splice(start, 1);
+    order.splice(end, 0, moved);
+    const next: Gear[] = [];
+    let previous: Gear | undefined;
+    for (const { item } of order) {
+      if (previous === item) next.at(-1)!.q++;
+      else next.push({ ...item, q: 1 });
+      previous = item;
+    }
+    if (next.length > 64) return;
+    const layout = fit(c, current, next, installed);
+    if (layout.missing > fit(c, current, undefined, installed).missing) return;
+    return { contents: next, layout };
+  }
+  function reorderPacked(
+    from: { index: number; copy: number },
+    to?: { index: number; copy: number },
+  ) {
+    const preview = previewReorder(from, to);
+    if (!preview) return;
+    change((parent) => {
+      parent.contents = structuredClone(preview.contents);
+    });
+  }
+  const reset = () => {
+    setMode("view");
+    search("");
+  };
+  const [fillMode, setFillMode] = useState(false);
+  const openPacking = () => {
+    setFillMode(false);
+    setMode("pack");
+    search("");
+  };
+  const [packingParents, setPackingParents] = useState<number[]>([]);
+  function openNested(index: number, copy = 0) {
+    const entry = current?.contents?.[index];
+    if (!entry) return;
+    if (entry.q > 1) {
+      const opened = change((parent) => {
+        const copies = [
+          ...(copy > 0 ? [{ ...structuredClone(entry), q: copy }] : []),
+          { ...structuredClone(entry), q: 1 },
+          ...(copy < entry.q - 1
+            ? [{ ...structuredClone(entry), q: entry.q - copy - 1 }]
+            : []),
+        ];
+        parent.contents!.splice(index, 1, ...copies);
+      });
+      if (!opened) return;
+    }
+    if (mode === "pack") setPackingParents([...packingParents, trail.length]);
+    setTrail([...trail, index + Number(copy > 0)]);
+    reset();
+  }
+  function parentContainer() {
+    const depth = trail.length - 1;
+    setTrail(trail.slice(0, -1));
+    if (packingParents.includes(depth)) {
+      setPackingParents(packingParents.filter((parent) => parent !== depth));
+      openPacking();
+    }
+  }
+  const quantity = (id: string, delta: number, index?: number) => {
+    const next = structuredClone(current?.contents || []),
+      existing =
+        index !== undefined
+          ? next[index]
+          : next.find(
+              (g) =>
+                g.id === id &&
+                !g.label &&
+                !g.filledPreview &&
+                !g.contents?.length &&
+                !Object.keys(g.attachments || {}).length &&
+                g.webbing === undefined,
+            );
+    if (c.items[id]?.storage)
+      next.push(...Array.from({ length: delta }, () => gear(id)));
+    else if (existing) existing.q += delta;
+    else next.push(gear(id, delta));
+    return next.filter((n) => n.q > 0);
+  };
+  function select(id: string) {
+    if (mode === "pack") {
+      change((g) => {
+        let contents = quantity(id, 1);
+        if (fillMode && current) {
+          if (fit(c, current, contents, installed).state !== "ok") return;
+          for (let count = 2; count <= 99; count++) {
+            const candidate = quantity(id, count);
+            if (
+              candidate.length > 64 ||
+              candidate.some((item) => item.q > 99) ||
+              fit(c, current, candidate, installed).state !== "ok"
+            )
+              break;
+            contents = candidate;
+          }
+        }
+        g.contents = contents;
+      });
+      return;
+    } else if (mode === "mount")
+      change((g) => {
+        (g.attachments ||= {})[mount] = gear(id);
+        if (mount === bootSocket) delete g.bootEmpty;
+      });
+    else if (mode === "webbing") {
+      change((g) => {
+        g.webbing = gear(id);
+      });
+      setTrail([...trail, "webbing"]);
+    } else {
+      const next = structuredClone(b);
+      next[target.group][target.key] = gear(id);
+      update(next);
+    }
+    reset();
+  }
+  function allowed(id: string) {
+    const i = c.items[id];
+    if (!i.selectable || !routes(c, b, id).length) return false;
+    if (mode === "pack") {
+      if (!current) return false;
+      const contents = quantity(id, 1);
+      if (contents.length > 64 || contents.some((g) => g.q > 99)) return false;
+      const state = fit(c, current, contents, installed).state;
+      return fillMode ? state === "ok" : state !== "no";
+    }
+    if (mode === "webbing")
+      return canAttachWebbing(item || undefined, i) === true;
+    if (mode === "mount" && Object.hasOwn(item?.visorSlots || {}, mount))
+      return !!i.visor;
+    if (mode === "mount" && mount === bootSocket)
+      return fitsBootSlot(item || undefined, i);
+    if (mode === "mount") return fitsMount(item, mount, i);
+    if (
+      target.group === "slots" &&
+      ((i.blocksWebbing &&
+        wornGear.some((g) => g !== top && wornWebbing(c, g))) ||
+        (i.webbingHost?.starting &&
+          wornGear.some((g) => g !== top && c.items[g.id]?.blocksWebbing)))
+    )
+      return false;
+    return target.group === "hands" || canEquip(c, b.slots, target.key, id);
+  }
+  const term = query.trim().toLowerCase();
+  const result = picking
+    ? Object.keys(c.items)
+        .filter(
+          (id) =>
+            (itemName(c, id) + " " + id).toLowerCase().includes(term) &&
+            allowed(id),
+        )
+        .sort(
+          (a, d) =>
+            Number(d.toLowerCase() === term) -
+              Number(a.toLowerCase() === term) ||
+            itemName(c, a).localeCompare(itemName(c, d)),
+        )
+    : [];
+  const [limit, setLimit] = useState(80);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const packing =
+    current && storage ? fit(c, current, undefined, installed) : null;
+  return (
+    <Dialog
+      title={
+        picking
+          ? mode === "pack"
+            ? "Pack an item"
+            : mode === "mount"
+              ? Object.hasOwn(item?.visorSlots || {}, mount)
+                ? "Choose visor"
+                : "Choose attachment"
+              : mode === "webbing"
+                ? "Choose webbing"
+                : "Choose equipment"
+          : label(itemName(c, current!.id))
+      }
+      kicker={
+        slot +
+        (installed
+          ? " / attached webbing"
+          : trail.length
+            ? " / nested container"
+            : "")
+      }
+      onClose={close}
+      wide={!!packing}
+      className={mode === "pack" ? "packing-dialog" : ""}
+    >
+      {requirement && <p className="warn">{requirement}</p>}
+      {picking ? (
+        <>
+          <div className="picker-controls">
+            {mode === "pack" && packing && (
+              <>
+                <span className="mono">
+                  {packing.used}/{packing.total} cells
+                </span>
+                <StorageGrid
+                  c={c}
+                  layout={packing}
+                  contents={current?.contents}
+                  openContainer={openNested}
+                  reorder={reorderPacked}
+                  previewReorder={previewReorder}
+                />
+              </>
+            )}
+            <div className="search">
+              <Search size={17} />
+              <input
+                autoFocus
+                placeholder="Search name or prototype ID"
+                aria-label="Search items"
+                value={query}
+                onChange={(e) => {
+                  search(e.target.value);
+                  setLimit(80);
+                  if (mode === "pack" && resultsRef.current)
+                    resultsRef.current.scrollTop = 0;
+                }}
+              />
+            </div>
+            {mode === "pack" && (
+              <label className="export-option">
+                <input
+                  type="checkbox"
+                  checked={fillMode}
+                  onChange={(e) => setFillMode(e.target.checked)}
+                />
+                Fill with this item
+              </label>
+            )}
+            <div className="list-label">
+              {result.length} available {result.length === 1 ? "item" : "items"}
+              {current && (
+                <button className="textbtn" onClick={reset}>
+                  Back to item
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="picker-results" ref={resultsRef}>
+            <div className="pick-list">
+              {result.slice(0, limit).map((id) => (
+                <button key={id} onClick={() => select(id)}>
+                  <Sprite c={c} id={id} />
+                  <span>
+                    <strong>{label(itemName(c, id))}</strong>
+                    <small>
+                      {mode === "pack" && current
+                        ? fit(c, current, quantity(id, 1), installed).reason
+                        : c.items[id].size + " item"}
+                      {c.items[id].gun && " · " + id}
+                      {routes(c, b, id).some(
+                        (p) =>
+                          c.sources[c.offers[p.offer].source].kind === "lobby",
+                      ) && " · Lobby option"}
+                    </small>
+                  </span>
+                  <Plus size={16} />
+                </button>
+              ))}
+            </div>
+            {!result.length && (
+              <p>No matching items. Try another search or free some space.</p>
+            )}
+            {result.length > limit && (
+              <button className="textbtn" onClick={() => setLimit(limit + 80)}>
+                Show more items
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          {trail.length > 0 && (
+            <button className="textbtn" onClick={parentContainer}>
+              <ArrowLeft size={15} />{" "}
+              {installed ? "Back to clothing" : "Parent container"}
+            </button>
+          )}
+          <div className="item-info">
+            <Sprite c={c} id={current!.id} gear={current} />
+            <div>
+              <span className="eyebrow">Prototype</span>
+              <code>{current!.id}</code>
+              <small>{item?.size || "Missing"} item</small>
+            </div>
+          </div>
+          <ItemLabelEditor
+            key={JSON.stringify(trail)}
+            name="Item label"
+            value={current!.label}
+            placeholder={item?.defaultLabel || "e.g. MB"}
+            onChange={(value) =>
+              change((g) => {
+                if (value) g.label = value;
+                else delete g.label;
+              })
+            }
+          />
+          {item?.filledIcon && (
+            <label className="export-option">
+              <input
+                type="checkbox"
+                checked={!!current!.filledPreview}
+                onChange={(event) =>
+                  change((g) => {
+                    if (event.target.checked) g.filledPreview = true;
+                    else delete g.filledPreview;
+                  })
+                }
+              />
+              Preview filled tank
+            </label>
+          )}
+          {!trail.length && (
+            <div className="actions">
+              <button
+                onClick={() => {
+                  setMode("swap");
+                  search("");
+                }}
+              >
+                <RefreshCw size={15} /> Replace item
+              </button>
+              <button
+                onClick={() => {
+                  const next = structuredClone(b);
+                  delete next[target.group][target.key];
+                  update(next);
+                  close();
+                }}
+              >
+                <Trash2 size={15} /> Unequip
+              </button>
+            </div>
+          )}
+          {(item?.webbingHost || webbing) && (
+            <section className="subsection">
+              <h3>Webbing</h3>
+              {blocked && (
+                <p className="warn">An equipped garment blocks worn webbing.</p>
+              )}
+              {item?.webbingHost?.unsupported && (
+                <p className="warn">
+                  The clothing whitelist could not be verified.
+                </p>
+              )}
+              {webbing ? (
+                <div className="webbing-row">
+                  <button onClick={() => setTrail([...trail, "webbing"])}>
+                    <Sprite c={c} id={webbing.id} />
+                    {label(itemName(c, webbing.id))} <ChevronRight size={14} />
+                  </button>
+                  <button
+                    onClick={() =>
+                      change((g) => {
+                        g.webbing = null;
+                      })
+                    }
+                    title="Remove the webbing and its packed contents"
+                  >
+                    {webbing.contents?.length
+                      ? "Remove webbing and contents"
+                      : "Remove webbing"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  disabled={
+                    blocked ||
+                    trail.length > 0 ||
+                    item?.webbingHost?.unsupported
+                  }
+                  onClick={() => {
+                    setMode("webbing");
+                    search("");
+                  }}
+                >
+                  <Plus size={15} /> Attach webbing
+                </button>
+              )}
+            </section>
+          )}
+          {item?.bootSlot && (
+            <section className="subsection">
+              <h3>Boot knife socket</h3>
+              <div className="mount">
+                <div>
+                  {packedBoot ? label(itemName(c, packedBoot)) : "Empty"}
+                  {packedBoot &&
+                    !current?.attachments?.[bootSocket] &&
+                    " · supplied"}
+                </div>
+                {packedBoot && (
+                  <Sprite c={c} id={packedBoot} className="mount-sprite" />
+                )}
+                <button
+                  aria-label="Choose boot socket item"
+                  onClick={() => {
+                    setMount(bootSocket);
+                    setMode("mount");
+                    search("");
+                  }}
+                >
+                  <ArrowRight size={15} />
+                </button>
+                {packedBoot && (
+                  <button
+                    aria-label="Empty boot socket"
+                    onClick={() =>
+                      change((g) => {
+                        if (g.attachments) delete g.attachments[bootSocket];
+                        g.bootEmpty = true;
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+          {item?.visorSlots && (
+            <section className="subsection">
+              <h3>Internal visor sockets</h3>
+              {Object.entries(item.visorSlots).map(([key, issued], index) => {
+                const selected = current?.attachments?.[key]?.id;
+                const id = selected || issued;
+                return (
+                  <div className="mount" key={key}>
+                    <div>
+                      <span className="eyebrow">Socket {index + 1}</span>
+                      <div>
+                        {id
+                          ? label(itemName(c, id)) +
+                            (issued ? " · integrated" : "")
+                          : "Empty"}
+                      </div>
+                    </div>
+                    {id && <Sprite c={c} id={id} className="mount-sprite" />}
+                    {!issued && (
+                      <button
+                        aria-label={"Choose visor for socket " + (index + 1)}
+                        onClick={() => {
+                          setMount(key);
+                          setMode("mount");
+                          search("");
+                        }}
+                      >
+                        <ArrowRight size={15} />
+                      </button>
+                    )}
+                    {selected && (
+                      <button
+                        aria-label={"Remove visor from socket " + (index + 1)}
+                        onClick={() =>
+                          change((g) => {
+                            delete g.attachments![key];
+                          })
+                        }
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          {packing && (
+            <section className="subsection">
+              <div className="section-title">
+                <h3>
+                  <PackageOpen /> Contents
+                </h3>
+                <span className="mono">
+                  {packing.used}/{packing.total} cells
+                </span>
+              </div>
+              <p className={packing.state === "ok" ? "fit" : "warn"}>
+                {packing.state === "ok" && <Check size={14} />} {packing.reason}
+              </p>
+              <StorageGrid
+                c={c}
+                layout={packing}
+                contents={current?.contents}
+                openContainer={openNested}
+                reorder={reorderPacked}
+                previewReorder={previewReorder}
+                packItem={trail.length < 5 ? openPacking : undefined}
+              />
+              {storage && (
+                <details className="storage-rules">
+                  <summary>Storage rules</summary>
+                  <p>Maximum item size · {storage.max}</p>
+                  {storage.white && (
+                    <p>Allowed · {describeRule(storage.white)}</p>
+                  )}
+                  {!!describeRule(storage.black) && (
+                    <p>Excluded · {describeRule(storage.black)}</p>
+                  )}
+                  {storage.ignore && (
+                    <p>Size exceptions · {describeRule(storage.ignore)}</p>
+                  )}
+                  {storage.limits?.map((limit, index) => (
+                    <p key={index}>
+                      Up to {limit.count} ·{" "}
+                      {describeRule(limit.white) || "All items"}
+                      {describeRule(limit.black) &&
+                        " (except " + describeRule(limit.black) + ")"}
+                    </p>
+                  ))}
+                </details>
+              )}
+              {(current!.contents || []).map((g, index) => (
+                <div className="packed-row" key={index}>
+                  <Sprite c={c} id={g.id} gear={g} />
+                  <div className="grow">
+                    {label(itemName(c, g.id))}
+                    <ItemLabelEditor
+                      name={"Item label for " + itemName(c, g.id)}
+                      value={g.label}
+                      placeholder={c.items[g.id]?.defaultLabel || "Label"}
+                      onChange={(value) =>
+                        change((p) => {
+                          const entry = p.contents![index];
+                          if (value) entry.label = value;
+                          else delete entry.label;
+                        })
+                      }
+                    />
+                    {g.q > 1 && (
+                      <button
+                        className="textbtn"
+                        onClick={() =>
+                          change((p) => {
+                            const entry = p.contents![index];
+                            entry.q--;
+                            p.contents!.splice(index + 1, 0, {
+                              ...structuredClone(entry),
+                              q: 1,
+                            });
+                          })
+                        }
+                      >
+                        Split one
+                      </button>
+                    )}
+                    {(c.items[g.id]?.storage ||
+                      c.items[g.id]?.gun ||
+                      c.items[g.id]?.filledIcon) && (
+                      <button
+                        className="textbtn"
+                        onClick={() => openNested(index)}
+                      >
+                        {c.items[g.id].gun
+                          ? "Inspect gun"
+                          : c.items[g.id].storage
+                            ? "Open container"
+                            : "Inspect tank"}{" "}
+                        <ChevronRight size={12} />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    aria-label={"Remove one " + g.id}
+                    onClick={() =>
+                      change((p) => {
+                        if (--p.contents![index].q <= 0)
+                          p.contents!.splice(index, 1);
+                      })
+                    }
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <b>×{g.q}</b>
+                  <button
+                    aria-label={"Add one " + g.id}
+                    disabled={
+                      (c.items[g.id]?.storage
+                        ? current!.contents!.length >= 64
+                        : g.q >= 99) ||
+                      fit(c, current!, quantity(g.id, 1, index), installed)
+                        .state === "no"
+                    }
+                    onClick={() =>
+                      change((p) => {
+                        p.contents = quantity(g.id, 1, index);
+                      })
+                    }
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
+              ))}
+              <button
+                className="full"
+                disabled={trail.length >= 5}
+                onClick={openPacking}
+              >
+                <Plus size={15} /> Pack item
+              </button>
+            </section>
+          )}
+          {item?.squadHeadset && (
+            <p>
+              The vendor supplies the headset for your assigned squad. Choose a
+              specific headset to plan its key sockets.
+            </p>
+          )}
+          {item?.mounts && (
+            <section className="subsection">
+              <h3>
+                {Object.values(item.mounts).some((m) => m.radioKey)
+                  ? "Headset key sockets"
+                  : "Attachment slots"}
+              </h3>
+              {Object.entries(item.mounts).map(([key, m]) => (
+                <div className="mount" key={key}>
+                  <div>
+                    <span className="eyebrow">{mountLabel(key)}</span>
+                    <div>
+                      {current!.attachments?.[key]
+                        ? label(itemName(c, current!.attachments[key].id))
+                        : m.starting
+                          ? label(itemName(c, m.starting)) + " · supplied"
+                          : "Empty"}
+                    </div>
+                  </div>
+                  {(current!.attachments?.[key]?.id || m.starting) && (
+                    <Sprite
+                      c={c}
+                      id={current!.attachments?.[key]?.id || m.starting!}
+                      className="mount-sprite"
+                    />
+                  )}
+                  <button
+                    aria-label={"Choose " + key + " attachment"}
+                    onClick={() => {
+                      setMount(key);
+                      setMode("mount");
+                      search("");
+                    }}
+                  >
+                    <ArrowRight size={15} />
+                  </button>
+                  {current!.attachments?.[key] && (
+                    <button
+                      aria-label={"Reset " + key}
+                      onClick={() =>
+                        change((g) => {
+                          delete g.attachments![key];
+                        })
+                      }
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+          {item?.ammo?.length && (
+            <section className="subsection">
+              <h3>Compatible magazines</h3>
+              <p>
+                {Object.values(c.items)
+                  .filter(
+                    (i) =>
+                      i.selectable &&
+                      i.tags.some((t) => item.ammo!.includes(t)),
+                  )
+                  .map((i) => label(i.name))
+                  .join(" · ")}
+              </p>
+            </section>
+          )}
+        </>
+      )}
+    </Dialog>
+  );
+}

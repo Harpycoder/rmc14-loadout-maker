@@ -1,0 +1,32 @@
+{
+  "name": "rmc14-loadout-maker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "catalog": "node scripts/import.mjs",
+    "test": "tsx --test tests/maker.test.ts",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.2.6",
+    "@fontsource/ibm-plex-mono": "^5.2.6",
+    "lucide-react": "0.468.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "js-yaml": "4.1.1",
+    "pngjs": "7.0.0",
+    "tsx": "4.20.5",
+    "typescript": "5.7.3",
+    "vite": "5.4.21"
+  }
+}
