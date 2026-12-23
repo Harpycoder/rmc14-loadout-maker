@@ -290,6 +290,34 @@ export function sprites(textures, out, revision, warn, reagents = new Map()) {
     }
     return save(source, layers);
   }
+  function shellStorageIcons(e) {
+    const sprite = e.c.Sprite;
+    const mapper = Object.entries(e.c.ItemMapper?.mapLayers || {})
+      .sort(([, a], [, b]) => a.minCount - b.minCount);
+    const tags = ["RMCShellShotgun", "RMCCartridge458SOCOM"];
+    if (!sprite?.layers || !mapper.length || mapper.some(([, rule]) =>
+      !Number.isInteger(rule.minCount) || rule.minCount < 1 ||
+      rule.maxCount !== undefined ||
+      Object.keys(rule.whitelist || {}).length !== 1 ||
+      rule.whitelist?.tags?.length !== tags.length ||
+      !tags.every((tag) => rule.whitelist.tags.includes(tag)),
+    )) return;
+
+    const states = new Set(mapper.map(([state]) => state));
+    if (mapper.some(([state]) => !sprite.layers.some((layer) => layer.state === state)))
+      return;
+    const variants = mapper.map(([, { minCount }]) => {
+      const visible = new Set(
+        mapper.filter(([, rule]) => rule.minCount <= minCount).map(([state]) => state),
+      );
+      const layers = sprite.layers.filter((layer) =>
+        states.has(layer.state) ? visible.has(layer.state) : layer.visible !== false,
+      );
+      return { minCount, icon: save(sprite.sprite, layers) };
+    });
+    return variants.every((variant) => variant.icon) ? variants : undefined;
+  }
+
   function icon(e) {
     const {
       Sprite: sprite = {},
@@ -396,6 +424,7 @@ export function sprites(textures, out, revision, warn, reagents = new Map()) {
   }
   return {
     icon,
+    shellStorageIcons,
     medicalIcon,
     vendorIcon,
     credits,

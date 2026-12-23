@@ -20,7 +20,7 @@ export function Sprite({
   className?: string;
   gear?: Gear;
 }) {
-  const icon = gearIcon(c.items[id], gear);
+  const icon = gearIcon(c, id, gear);
   const layers = gear ? equipmentLayers(c, gear) : [];
   const tag = gearLabel(c.items[id], gear);
   if (layers.length > 1) {

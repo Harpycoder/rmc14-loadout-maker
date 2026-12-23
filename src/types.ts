@@ -26,6 +26,7 @@ export type Item = {
   name: string;
   icon?: string;
   filledIcon?: string;
+  shellStorageIcons?: { minCount: number; icon: string }[];
   defaultLabel?: string;
   selectable: boolean;
   gun?: boolean;
@@ -226,8 +227,24 @@ export type GearLocation = {
   trail: GearStep[];
 };
 export const itemLabelLimit = 8;
-export const gearIcon = (item: Item | undefined, g?: Gear) =>
-  (g?.filledPreview && item?.filledIcon) || item?.icon;
+export function gearIcon(c: Catalog, id: string, g?: Gear) {
+  const item = c.items[id];
+  if (g?.contents?.length && item?.shellStorageIcons) {
+    const count = g.contents.reduce((total, entry) => {
+      const tags = c.items[entry.id]?.tags;
+      return tags?.some((tag) => tag === "RMCShellShotgun" || tag === "RMCCartridge458SOCOM")
+        ? total + entry.q
+        : total;
+    }, 0);
+    let icon = item.icon;
+    for (const variant of item.shellStorageIcons) {
+      if (count < variant.minCount) break;
+      icon = variant.icon;
+    }
+    return icon;
+  }
+  return (g?.filledPreview && item?.filledIcon) || item?.icon;
+}
 export const gearLabel = (item: Item | undefined, g?: Gear) =>
   g?.label?.trim() || item?.defaultLabel;
 export function loadoutLocations(

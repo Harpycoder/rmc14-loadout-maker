@@ -69,7 +69,7 @@ const messages = new Set(),
   warn = (m) => messages.add(m);
 const raw = readPrototypes(path.join(root, "Resources/Prototypes")),
   get = resolver(raw.get("entity"), warn);
-const { icon, medicalIcon, vendorIcon, credits, frames, mounted, stateFrame } =
+const { icon, medicalIcon, shellStorageIcons, vendorIcon, credits, frames, mounted, stateFrame } =
   sprites(
     path.join(root, "Resources/Textures"),
     out,
@@ -491,6 +491,11 @@ for (const id of Object.keys(paths).sort()) {
   items[id] = {
     name: e.name || id,
     icon: image,
+    shellStorageIcons: [
+      "RMCPouchShotgun",
+      "RMCPouchShotgunLarge",
+      "RMCM276ShotgunShellLoadingRig",
+    ].includes(id) ? shellStorageIcons(e) : undefined,
     filledIcon:
       selectable && c.RMCSmartRefillTank ? medicalIcon(e, true) : undefined,
     defaultLabel: medicalLabels.get(c.IconLabel?.labelTextLocId),

@@ -132,7 +132,7 @@ export async function exportCard(
   }
   for (const { gear } of locations)
     for (const file of [
-      gearIcon(c.items[gear.id], gear),
+      gearIcon(c, gear.id, gear),
       ...equipmentLayers(c, gear).map((layer) => layer.file),
     ])
       if (file && credits[file]) used.add(file);
@@ -244,7 +244,7 @@ export async function exportCard(
       }
       return;
     }
-    const im = images.get(gearIcon(c.items[id], gear) || "");
+    const im = images.get(gearIcon(c, id, gear) || "");
     if (im && w > 2 && h > 2) {
       const scale = Math.min((w - 3) / im.width, (h - 3) / im.height);
       const iw = Math.max(1, Math.floor(im.width * scale)),

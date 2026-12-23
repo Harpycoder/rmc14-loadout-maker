@@ -7,6 +7,7 @@ import { PIN } from "../scripts/scope.mjs";
 import {
   issuedBuild,
   gear,
+  gearIcon,
   fitsMount,
   itemName,
   gunAttachments,
@@ -139,6 +140,38 @@ test("Almayer sources add the XM88, department tools, and legitimate SS14 items"
 });
 
 const c: Catalog = JSON.parse(readFileSync("public/data/catalog.json", "utf8"));
+test("shell storage icons follow the upstream fill thresholds", () => {
+  const shell = "CMShellShotgunBuckshot";
+  for (const [id, thresholds] of [
+    ["RMCPouchShotgun", [1, 5]],
+    ["RMCPouchShotgunLarge", [1, 7]],
+    ["RMCM276ShotgunShellLoadingRig", [1, 3, 6, 9, 12, 14]],
+  ] as const) {
+    const item = c.items[id];
+    const variants = item.shellStorageIcons!;
+    assert.deepEqual(variants.map(({ minCount }) => minCount), [...thresholds]);
+    assert.equal(gearIcon(c, id, gear(id)), item.icon);
+    assert.equal(gearIcon(c, id, { ...gear(id), contents: [gear("CMScrewdriver")] }), item.icon);
+    for (const [index, { minCount, icon }] of variants.entries()) {
+      assert.ok(credits[icon]);
+      assert.equal(
+        gearIcon(c, id, { ...gear(id), contents: [gear(shell, minCount)] }),
+        icon,
+      );
+      assert.equal(
+        gearIcon(c, id, {
+          ...gear(id),
+          contents: minCount === 1 ? [] : [gear(shell, minCount - 1)],
+        }),
+        variants[index - 1]?.icon ?? item.icon,
+      );
+    }
+    assert.equal(
+      gearIcon(c, id, { ...gear(id), contents: [gear("RMCCartridge458SOCOM")] }),
+      variants[0].icon,
+    );
+  }
+});
 test("medical sprites show bottle lids, stock injector labels and optional SmartCan fill", () => {
   const credits: Record<string, Credit> = JSON.parse(readFileSync("public/data/credits.json", "utf8"));
   assert.match(credits[c.items.CMPillCanister.icon!].state, /\+ closed$/);
