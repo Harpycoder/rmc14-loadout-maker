@@ -107,6 +107,7 @@ try {
   const fixtureCode = "RMC1." + Buffer.from(
     JSON.stringify(riflemanFixture(initial.revision)),
   ).toString("base64url");
+  const catalog = await (await page.request.get(url + "data/catalog.json")).json();
   async function importRiflemanFixture() {
     await btn("Import code").click();
     await page.getByRole("textbox").fill(fixtureCode);
@@ -152,7 +153,7 @@ try {
     ["Suit storage", "WeaponRifleXM88"],
     ["Left pocket", "RMCPouchMagazine"],
     ["Belt", "CMBeltMarine"],
-    ["Back", "CMBackpackMarine"],
+    ["Back", "CMSatchelMarine"],
     ["Right hand", "CMScrewdriver"],
   ]) {
     await btn(slot + ": Empty").click();
@@ -163,6 +164,20 @@ try {
   assert.equal((await draft()).slots.suitstorage.id, "WeaponRifleXM88");
   assert.equal((await draft()).hands.right.id, "CMScrewdriver");
   assert.equal((await draft()).slots.belt.id, "CMBeltMarine");
+  const satchel = catalog.items.CMSatchelMarine;
+  assert.ok(satchel.openStorageIcon && satchel.openStorageIcon !== satchel.icon);
+  const backSlot = page.getByRole("button", { name: /^Back: UNMC satchel$/i });
+  const closedSprite = "./data/" + satchel.icon;
+  const openSprite = "./data/" + satchel.openStorageIcon;
+  assert.equal(await backSlot.locator("img").getAttribute("src"), closedSprite);
+  await backSlot.click();
+  assert.equal(await page.locator("dialog .item-info img").getAttribute("src"), openSprite);
+  await btn("Pack item from grid").first().click();
+  const packingSprite = page.locator("dialog .packing-preview img");
+  assert.equal(await packingSprite.getAttribute("src"), openSprite);
+  await packingSprite.evaluate((img) => img.decode());
+  await close();
+  assert.equal(await backSlot.locator("img").getAttribute("src"), closedSprite);
   await importRiflemanFixture();
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();
   await page.getByRole("button", { name: /^Containers \d+$/ }).click();
@@ -233,9 +248,8 @@ try {
   const firstPickup = page.locator(".check-row .pickup-icon img").first();
   await firstPickup.waitFor();
   await firstPickup.evaluate(image=>image.decode());
-  const catalogResponse=await page.request.get(url+"data/catalog.json");
   const creditResponse=await page.request.get(url+"data/credits.json");
-  const catalog=await catalogResponse.json(), credits=await creditResponse.json();
+  const credits=await creditResponse.json();
   for(const id of ["ColMarTechEquipment","CMVendorAttachments","ColMarTechSurplus"])
     assert.equal(credits[catalog.sources[id].icon].state,"base");
   const standardMagPickup = page.getByText("M54C magazine (10x24mm) ×10", { exact: true });

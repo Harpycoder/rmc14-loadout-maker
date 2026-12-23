@@ -318,6 +318,39 @@ export function sprites(textures, out, revision, warn, reagents = new Map()) {
     return variants.every((variant) => variant.icon) ? variants : undefined;
   }
 
+  function storageIcons(e) {
+    const { Sprite: sprite, Storage: storage, CMStorageVisualizer: visual } = e.c;
+    const closed = visual?.storageClosed;
+    const open = visual?.storageOpen;
+    if (!storage || !sprite?.layers || !closed || !open || closed === open)
+      return;
+    if (visual.storageEmpty && !visual.showOpenClosedWhenEmpty) return;
+
+    const layers = sprite.layers.map((layer) =>
+      typeof layer === "string" ? { state: layer } : layer,
+    );
+    if (![closed, open].every((key) =>
+      layers.some((layer) => layer.map?.includes(key)),
+    )) return;
+
+    function render(active, inactive) {
+      const visible = layers.filter((layer) => {
+        if (layer.map?.includes(inactive) || layer.map?.includes(visual.storageEmpty))
+          return false;
+        return layer.map?.includes(active) || layer.visible !== false;
+      });
+      if (visible.some((layer) =>
+        !layer.state || layer.offset || layer.rotation || layer.scale,
+      )) return;
+      return save(sprite.sprite, visible.map(({ state, sprite, color }) => ({
+        state, sprite, color,
+      })));
+    }
+    const icon = render(closed, open);
+    const openIcon = render(open, closed);
+    if (icon && openIcon && icon !== openIcon) return { icon, openIcon };
+  }
+
   function icon(e) {
     const {
       Sprite: sprite = {},
@@ -424,6 +457,7 @@ export function sprites(textures, out, revision, warn, reagents = new Map()) {
   }
   return {
     icon,
+    storageIcons,
     shellStorageIcons,
     medicalIcon,
     vendorIcon,

@@ -14,14 +14,17 @@ export function Sprite({
   id,
   className = "",
   gear,
+  storageOpen = false,
 }: {
   c: Catalog;
   id: string;
   className?: string;
   gear?: Gear;
+  storageOpen?: boolean;
 }) {
-  const icon = gearIcon(c, id, gear);
-  const layers = gear ? equipmentLayers(c, gear) : [];
+  const openIcon = storageOpen ? c.items[id]?.openStorageIcon : undefined;
+  const icon = openIcon ?? gearIcon(c, id, gear);
+  const layers = gear && !openIcon ? equipmentLayers(c, gear) : [];
   const tag = gearLabel(c.items[id], gear);
   if (layers.length > 1) {
     const { x, y, w, h } = frameBounds(layers);

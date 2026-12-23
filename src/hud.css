@@ -377,6 +377,16 @@ dialog.packing-dialog[open] {
   max-height: min(26dvh, 190px);
   overflow: auto;
 }
+.packing-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.packing-preview .sprite,
+.packing-preview img {
+  width: 36px;
+  height: 36px;
+}
 .packing-dialog .picker-results {
   min-height: 0;
   overflow: auto;

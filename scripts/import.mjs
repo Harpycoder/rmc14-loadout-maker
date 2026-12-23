@@ -69,7 +69,7 @@ const messages = new Set(),
   warn = (m) => messages.add(m);
 const raw = readPrototypes(path.join(root, "Resources/Prototypes")),
   get = resolver(raw.get("entity"), warn);
-const { icon, medicalIcon, shellStorageIcons, vendorIcon, credits, frames, mounted, stateFrame } =
+const { icon, medicalIcon, shellStorageIcons, storageIcons, vendorIcon, credits, frames, mounted, stateFrame } =
   sprites(
     path.join(root, "Resources/Textures"),
     out,
@@ -466,7 +466,8 @@ for (const id of Object.keys(paths).sort()) {
       .toLowerCase()
       .split(/[,| ]+/),
   );
-  const image = selectable || pickupRoots.has(id) ? icon(e) : undefined;
+  const storageArt = selectable ? storageIcons(e) : undefined;
+  const image = storageArt?.icon ?? (selectable || pickupRoots.has(id) ? icon(e) : undefined);
   const boot = flags.includes("feet") ? c.ItemSlots?.slots?.item : undefined;
   const clothingLayer =
     host &&
@@ -491,6 +492,7 @@ for (const id of Object.keys(paths).sort()) {
   items[id] = {
     name: e.name || id,
     icon: image,
+    openStorageIcon: storageArt?.openIcon,
     shellStorageIcons: [
       "RMCPouchShotgun",
       "RMCPouchShotgunLarge",

@@ -359,9 +359,14 @@ export function Editor({
           <div className="picker-controls">
             {mode === "pack" && packing && (
               <>
-                <span className="mono">
-                  {packing.used}/{packing.total} cells
-                </span>
+                <div className="packing-preview">
+                  {current && item?.openStorageIcon && (
+                    <Sprite c={c} id={current.id} gear={current} storageOpen />
+                  )}
+                  <span className="mono">
+                    {packing.used}/{packing.total} cells
+                  </span>
+                </div>
                 <StorageGrid
                   c={c}
                   layout={packing}
@@ -447,7 +452,7 @@ export function Editor({
             </button>
           )}
           <div className="item-info">
-            <Sprite c={c} id={current!.id} gear={current} />
+            <Sprite c={c} id={current!.id} gear={current} storageOpen={!!packing} />
             <div>
               <span className="eyebrow">Prototype</span>
               <code>{current!.id}</code>

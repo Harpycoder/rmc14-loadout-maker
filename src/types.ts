@@ -25,6 +25,7 @@ export type SpriteFrame = {
 export type Item = {
   name: string;
   icon?: string;
+  openStorageIcon?: string;
   filledIcon?: string;
   shellStorageIcons?: { minCount: number; icon: string }[];
   defaultLabel?: string;
