@@ -7,6 +7,7 @@ export type Rule = {
 export type Storage = {
   grid: string[];
   suppliedContents?: Pick<Gear, "id" | "q">[];
+  afterFill?: { white: Rule | null; black?: Rule; unsupported?: true };
   max: string;
   fixed?: string;
   white?: Rule;

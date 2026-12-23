@@ -24,7 +24,13 @@ import { canEquip } from "../src/inventory";
 import { prepBuild } from "../src/presets";
 import { decode, encode } from "../src/share";
 import { checklist, pickupAccess, routes } from "../src/checklist";
-import { canAttachWebbing, fit, footprintEdges, planSuppliedFill } from "../src/packing";
+import {
+  canAttachWebbing,
+  fit,
+  footprintEdges,
+  manualPackingBlock,
+  planSuppliedFill,
+} from "../src/packing";
 
 test("the screwdriver uses two backpack cells and one full toolbelt slot", () => {
   const screwdriver = gear("CMScrewdriver");
@@ -213,6 +219,36 @@ test("factory filling expands the undersized grids while retaining slot rules", 
     assert.equal(layout.missing, 0, id);
     assert.equal(layout.placements.length, contents.reduce((n, g) => n + g.q, 0), id);
   }
+});
+test("kits apply post-spawn filters to manual packing while retaining supplied items", () => {
+  const takeOutOnly = gear("RMCKitRifleM4SPR");
+  const restricted = gear("RMCXM51Case");
+  const shellBox = gear("RMCBoxShotgunBreaching");
+  const magazine = gear("RMCMagazineShotgunXM51");
+  const screwdriver = gear("CMScrewdriver");
+  assert.match(manualPackingBlock(c.items[takeOutOnly.id].storage) ?? "", /Take-out only/);
+  assert.equal(fit(c, takeOutOnly, [screwdriver]).state, "no");
+  assert.equal(fit(c, takeOutOnly, planSuppliedFill(c, takeOutOnly)!.contents).state, "ok");
+
+  const storage = c.items[restricted.id].storage!;
+  assert.equal(manualPackingBlock(storage), undefined);
+  assert.equal(manualPackingBlock(storage, c.items[magazine.id]), undefined);
+  assert.match(manualPackingBlock(storage, c.items[shellBox.id]) ?? "", /after spawn/);
+  assert.equal(fit(c, restricted, [magazine]).state, "ok");
+  assert.equal(fit(c, restricted, [gear(shellBox.id, 3)]).missing, 1);
+  const defaultContents = planSuppliedFill(c, restricted)?.contents;
+  assert.ok(defaultContents);
+  assert.equal(fit(c, restricted, defaultContents).state, "ok");
+  assert.match(
+    manualPackingBlock({ ...storage, afterFill: { white: null, unsupported: true } }) ?? "",
+    /cannot verify.*Manual packing is unavailable/,
+  );
+
+  const b = emptyBuild(c);
+  b.hands.right = { ...takeOutOnly, contents: [screwdriver] };
+  const imported = decode(encode(b), c);
+  assert.match(imported.warnings.join(" "), /Take-out only/);
+  assert.deepEqual(imported.build.hands.right.contents, [screwdriver]);
 });
 test("shell storage icons follow the upstream fill thresholds", () => {
   const shell = "CMShellShotgunBuckshot";

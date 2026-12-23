@@ -195,12 +195,30 @@ try {
   await close();
   await page.getByRole("button", { name: /^Left hand: M4SPR marksman kit$/i }).click();
   await page.getByText("0/24 cells", { exact: true }).waitFor();
+  await page.getByText("Take-out only in-game.", { exact: true }).waitFor();
+  assert.equal(await btn("Pack item").isDisabled(), true);
+  assert.equal(await btn("Pack item from grid").count(), 0);
   await btn("Add supplied contents").click();
   await page.getByText("24/24 cells", { exact: true }).waitFor();
   assert.deepEqual(
     (await draft()).hands.left.contents,
     catalog.items.RMCKitRifleM4SPR.storage.suppliedContents,
   );
+  await btn("Remove one CMMagazineRifleM4SPRAP").click();
+  assert.equal(await btn("Add one CMMagazineRifleM4SPRAP").isDisabled(), true);
+  assert.equal(await btn("Add supplied contents").isEnabled(), true);
+  await btn("Replace item").click();
+  await page.getByLabel("Search items").fill("RMCXM51Case");
+  await page.locator("dialog .pick-list button").first().click();
+  await btn("Pack item").click();
+  await page.getByLabel("Search items").fill("RMCBoxShotgunBreaching");
+  await page.getByText("No matching items. Try another search or free some space.").waitFor();
+  await page.getByLabel("Search items").fill("RMCMagazineShotgunXM51");
+  await page.locator("dialog .pick-list button").first().click();
+  await btn("Back to item").click();
+  await btn("Add supplied contents").click();
+  await page.getByText("All supplied items are packed.", { exact: true }).waitFor();
+  assert.equal(await btn("Add one RMCBoxShotgunBreaching").isDisabled(), true);
   await close();
   await importRiflemanFixture();
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();

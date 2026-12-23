@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Dialog, Sprite } from "./ui";
-import { canAttachWebbing, fit, fitsBootSlot, planSuppliedFill } from "./packing";
+import { canAttachWebbing, fit, fitsBootSlot, manualPackingBlock, planSuppliedFill } from "./packing";
 import { routes } from "./checklist";
 import { StorageGrid } from "./StorageGrid";
 import { canEquip, slotRequirement } from "./inventory";
@@ -131,6 +131,7 @@ export function Editor({
     item = current && c.items[current.id];
   const installed = trail.at(-1) === "webbing";
   const storage = installed ? item?.attachedStorage : item?.storage;
+  const packingBlock = manualPackingBlock(storage);
   const packedBoot = current && bootItem(c, current);
   const webbing = current && wornWebbing(c, current);
   const wornGear = Object.values(b.slots);
@@ -190,6 +191,7 @@ export function Editor({
   };
   const [fillMode, setFillMode] = useState(false);
   const openPacking = () => {
+    if (packingBlock) return;
     setFillMode(false);
     setMode("pack");
     search("");
@@ -243,23 +245,28 @@ export function Editor({
     else next.push(gear(id, delta));
     return next.filter((n) => n.q > 0);
   };
+  function canPack(id: string, contents: Gear[], requireVerified = false) {
+    if (
+      !current ||
+      manualPackingBlock(storage, c.items[id]) ||
+      contents.length > 64 ||
+      contents.some((entry) => entry.q > 99)
+    ) return false;
+    const state = fit(c, current, contents, installed).state;
+    return requireVerified || storage?.afterFill ? state === "ok" : state !== "no";
+  }
   function select(id: string) {
     if (mode === "pack") {
-      change((g) => {
-        let contents = quantity(id, 1);
-        if (fillMode && current) {
-          if (fit(c, current, contents, installed).state !== "ok") return;
-          for (let count = 2; count <= 99; count++) {
-            const candidate = quantity(id, count);
-            if (
-              candidate.length > 64 ||
-              candidate.some((item) => item.q > 99) ||
-              fit(c, current, candidate, installed).state !== "ok"
-            )
-              break;
-            contents = candidate;
-          }
+      let contents = quantity(id, 1);
+      if (!canPack(id, contents, fillMode)) return;
+      if (fillMode) {
+        for (let count = 2; count <= 99; count++) {
+          const candidate = quantity(id, count);
+          if (!canPack(id, candidate, true)) break;
+          contents = candidate;
         }
+      }
+      change((g) => {
         g.contents = contents;
       });
       return;
@@ -283,13 +290,7 @@ export function Editor({
   function allowed(id: string) {
     const i = c.items[id];
     if (!i.selectable || !routes(c, b, id).length) return false;
-    if (mode === "pack") {
-      if (!current) return false;
-      const contents = quantity(id, 1);
-      if (contents.length > 64 || contents.some((g) => g.q > 99)) return false;
-      const state = fit(c, current, contents, installed).state;
-      return fillMode ? state === "ok" : state !== "no";
-    }
+    if (mode === "pack") return canPack(id, quantity(id, 1), fillMode);
     if (mode === "webbing")
       return canAttachWebbing(item || undefined, i) === true;
     if (mode === "mount" && Object.hasOwn(item?.visorSlots || {}, mount))
@@ -327,6 +328,8 @@ export function Editor({
   const packing =
     current && storage ? fit(c, current, undefined, installed) : null;
   const supplied = !picking && current && planSuppliedFill(c, current, installed);
+  const manualWhite = storage?.afterFill ? storage.afterFill.white : storage?.white;
+  const manualBlack = storage?.afterFill ? storage.afterFill.black : storage?.black;
   return (
     <Dialog
       title={
@@ -652,6 +655,7 @@ export function Editor({
                   {packing.used}/{packing.total} cells
                 </span>
               </div>
+              {packingBlock && <p className="warn">{packingBlock}</p>}
               {supplied && storage?.suppliedContents && (
                 <div className="supplied-fill">
                   <button
@@ -685,17 +689,17 @@ export function Editor({
                 openContainer={openNested}
                 reorder={reorderPacked}
                 previewReorder={previewReorder}
-                packItem={trail.length < 5 ? openPacking : undefined}
+                packItem={!packingBlock && trail.length < 5 ? openPacking : undefined}
               />
               {storage && (
                 <details className="storage-rules">
                   <summary>Storage rules</summary>
                   <p>Maximum item size · {storage.max}</p>
-                  {storage.white && (
-                    <p>Allowed · {describeRule(storage.white)}</p>
+                  {!!describeRule(manualWhite ?? undefined) && (
+                    <p>Allowed when packing · {describeRule(manualWhite ?? undefined)}</p>
                   )}
-                  {!!describeRule(storage.black) && (
-                    <p>Excluded · {describeRule(storage.black)}</p>
+                  {!!describeRule(manualBlack) && (
+                    <p>Excluded when packing · {describeRule(manualBlack)}</p>
                   )}
                   {storage.ignore && (
                     <p>Size exceptions · {describeRule(storage.ignore)}</p>
@@ -774,18 +778,12 @@ export function Editor({
                   <b>×{g.q}</b>
                   <button
                     aria-label={"Add one " + g.id}
-                    disabled={
-                      (c.items[g.id]?.storage
-                        ? current!.contents!.length >= 64
-                        : g.q >= 99) ||
-                      fit(c, current!, quantity(g.id, 1, index), installed)
-                        .state === "no"
-                    }
-                    onClick={() =>
-                      change((p) => {
-                        p.contents = quantity(g.id, 1, index);
-                      })
-                    }
+                    disabled={!canPack(g.id, quantity(g.id, 1, index))}
+                    onClick={() => {
+                      const contents = quantity(g.id, 1, index);
+                      if (canPack(g.id, contents))
+                        change((p) => { p.contents = contents; });
+                    }}
                   >
                     <Plus size={14} />
                   </button>
@@ -793,7 +791,7 @@ export function Editor({
               ))}
               <button
                 className="full"
-                disabled={trail.length >= 5}
+                disabled={!!packingBlock || trail.length >= 5}
                 onClick={openPacking}
               >
                 <Plus size={15} /> Pack item

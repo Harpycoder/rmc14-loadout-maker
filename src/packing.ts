@@ -20,6 +20,37 @@ export function matches(rule: Rule | undefined, item: Item) {
       : rule.tags.some((t) => item.tags.includes(t));
   return !!rule.requireAll;
 }
+function passesFilter(white: Rule | null | undefined, black: Rule | undefined, item: Item) {
+  return (!white || matches(white, item)) && !matches(black, item);
+}
+
+export function manualPackingBlock(storage: Storage | undefined, item?: Item) {
+  const rule = storage?.afterFill;
+  if (rule?.unsupported || (!rule && storage?.warnings.includes("RemoveOnlyStorage")))
+    return "The maker cannot verify what this container accepts after spawn. Manual packing is unavailable.";
+  if (!rule) return;
+  if (rule.white && Object.keys(rule.white).length === 0)
+    return "Take-out only in-game.";
+  if (item && !passesFilter(rule.white, rule.black, item))
+    return "This container does not accept this item after spawn.";
+}
+
+const storageWarnings: Record<string, string> = {
+  StorageFill: "starting contents are uncertain",
+  EntityTableContainerFill: "starting contents can vary in-game",
+  RMCStorageLimit: "the game applies additional item limits",
+  StorageItemSizeOverride: "the game changes which item sizes fit",
+  Stack: "in-game stacking can change the available space",
+  RMCIdLockableStorage: "access depends on the container lock",
+  RemoveOnlyStorage: "post-spawn insertion rules are unknown",
+  "Missing grid": "the storage grid is unknown",
+};
+const storageWarning = (warning: string) =>
+  storageWarnings[warning] ??
+  (warning.startsWith("Whitelist ")
+    ? "the game uses item filters the maker cannot verify"
+    : warning);
+
 export function fitsBootSlot(host: Item | undefined, item: Item | undefined) {
   const slot = host?.bootSlot;
   return !!(
@@ -186,6 +217,9 @@ function layoutStorage(
   }
   const placements: Placement[] = [];
   const limits = (s?.limits || []).map((rule) => ({ ...rule, stored: 0 }));
+  const supplied = phase === "pack" && (s?.afterFill || s?.warnings.includes("RemoveOnlyStorage"))
+    ? new Map(s.suppliedContents?.map(({ id, q }) => [id, q]))
+    : undefined;
   let used = 0,
     missing = 0,
     issue = "",
@@ -211,11 +245,25 @@ function layoutStorage(
     const itemWeight = weight(accessory ? accessory.size : i.size);
     const max = weight(s.max),
       innerMax = innerStorage ? weight(innerStorage.max) : undefined;
-    if ((s.white && !matches(s.white, i)) || matches(s.black, i)) {
+    let count = g.q;
+    const remaining = supplied?.get(g.id) ?? 0;
+    const stock = supplied ? Math.min(count, remaining) : count;
+    supplied?.set(g.id, remaining - stock);
+    if (stock && !passesFilter(s.white, s.black, i)) {
       issue ||= "Incompatible with container whitelist";
-      missing += g.q;
-      continue;
+      missing += stock;
+      count -= stock;
     }
+    const manual = g.q - stock;
+    const blocked = manual && manualPackingBlock(s, i);
+    if (blocked) {
+      if (!s.afterFill || s.afterFill.unsupported)
+        uncertain ||= "post-spawn insertion rules are unknown";
+      else issue ||= blocked;
+      missing += manual;
+      count -= manual;
+    }
+    if (!count) continue;
     if (itemWeight === undefined || max === undefined)
       uncertain ||= "Unknown size limit";
     else if (
@@ -223,7 +271,7 @@ function layoutStorage(
       (itemWeight > max || (innerMax !== undefined && innerMax >= max))
     ) {
       issue ||= "Item is too large";
-      missing += g.q;
+      missing += count;
       continue;
     }
     const rects = (fixed
@@ -234,7 +282,7 @@ function layoutStorage(
     const shape = cells(rects);
     if (!shape.length) {
       uncertain ||= "Unknown item shape";
-      missing += g.q;
+      missing += count;
       continue;
     }
     if (phase === "spawn") {
@@ -246,16 +294,16 @@ function layoutStorage(
       (rule) =>
         (!rule.white || matches(rule.white, i)) && !matches(rule.black, i),
     );
-    for (let copy = 0; copy < g.q; copy++) {
+    for (let copy = 0; copy < count; copy++) {
       if (itemLimits.some((rule) => rule.stored >= rule.count)) {
         issue ||= "Container limit reached for " + i.name;
-        missing += g.q - copy;
+        missing += count - copy;
         break;
       }
       const anchor = findAnchor(shape, rects);
       if (!anchor) {
         issue ||= "No open space for this item";
-        missing += g.q - copy;
+        missing += count - copy;
         break;
       }
       const positions: Cell[] = shape.map(([u, v]) => [
@@ -268,18 +316,17 @@ function layoutStorage(
       used += positions.length;
     }
   }
-  const warnings = s?.suppliedContents && !missingSuppliedContents(s, contents).length
+  const warnings = s?.suppliedContents
     ? s.warnings.filter((warning) => warning !== "StorageFill")
     : s?.warnings;
-  uncertain ||= warnings?.join(", ") || "";
+  uncertain ||= [...new Set(warnings?.map(storageWarning))].join("; ");
   const total = grid.length;
   // Runtime fills, skills or unknown rules can change an otherwise valid layout.
   const state = issue ? "no" : uncertain || !total ? "unknown" : "ok";
-  const reason =
-    issue ||
-    (state === "unknown"
-      ? "Fit could not be verified" + (uncertain ? " · " + uncertain : "")
-      : "Fits storage grid");
+  const reason = issue || (state === "unknown"
+    ? "Check in-game before packing. " +
+      (uncertain ? "The maker cannot verify fit: " + uncertain + "." : "The storage grid is unknown.")
+    : "Fits storage grid");
   return { state, reason, used, total, grid, placements, missing, fixed };
 }
 

@@ -286,6 +286,16 @@ const storageRules = (c) => [
     l.blacklist,
   ]),
 ];
+const afterFillRules = (c) => {
+  const rule = c.RemoveOnlyStorage;
+  if (!rule) return undefined;
+  // RMCStorageSystem replaces the whitelist and retains the storage blacklist
+  // unless RemoveOnlyStorage supplies its own.
+  return {
+    white: rule.whitelist === undefined ? {} : rule.whitelist,
+    black: rule.blacklist ?? c.Storage?.blacklist ?? undefined,
+  };
+};
 const supportedRule = (w) =>
   Object.keys(w || {}).every((k) =>
     ["tags", "components", "sizes", "requireAll"].includes(k),
@@ -334,6 +344,8 @@ for (const id of Object.keys(paths)) {
   for (const w of [
     ...storageRules(c),
     ...storageRules(webbingComponents(c)),
+    ...Object.values(afterFillRules(c) ?? {}),
+    ...Object.values(afterFillRules(webbingComponents(c)) ?? {}),
     c.WebbingClothing?.whitelist,
     c.AllowSuitStorage?.whitelist,
     c.ItemSlots?.slots?.item?.whitelist,
@@ -418,7 +430,6 @@ function storageData(c, size, id) {
     "RMCStorageLimit",
     "StorageItemSizeOverride",
     "Stack",
-    "RemoveOnlyStorage",
     "RMCIdLockableStorage",
   ])
     if (c[k]) fitWarnings.push(k);
@@ -427,9 +438,13 @@ function storageData(c, size, id) {
   if (!storage.grid?.length) fitWarnings.push("Missing grid");
   if (fitWarnings.length)
     warn(id + ": storage fit unverified (" + fitWarnings.join(", ") + ")");
+  const afterFill = afterFillRules(c);
+  const unsupported = afterFill && (!supportedRule(afterFill.white) || !supportedRule(afterFill.black));
+  if (unsupported) warn(id + ": unsupported post-fill storage filter");
   return {
     grid: storage.grid || [],
     suppliedContents,
+    afterFill: unsupported ? { white: null, unsupported: true } : afterFill,
     max:
       storage.maxItemSize ||
       Object.keys(sizes)
