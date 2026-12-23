@@ -204,6 +204,12 @@ try {
     (await draft()).hands.left.contents,
     catalog.items.RMCKitRifleM4SPR.storage.suppliedContents,
   );
+  await btn("Inspect M4SPR battle rifle attachments").click();
+  await btn("Choose rmc-aslot-rail attachment").click();
+  await page.getByRole("heading", { name: "Choose attachment", exact: true }).waitFor();
+  await btn("Back to item").click();
+  await btn("Parent container").click();
+  await page.getByText("24/24 cells", { exact: true }).waitFor();
   await btn("Remove one CMMagazineRifleM4SPRAP").click();
   assert.equal(await btn("Add one CMMagazineRifleM4SPRAP").isDisabled(), true);
   assert.equal(await btn("Add supplied contents").isEnabled(), true);

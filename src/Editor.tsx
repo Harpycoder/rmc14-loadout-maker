@@ -375,7 +375,7 @@ export function Editor({
                   c={c}
                   layout={packing}
                   contents={current?.contents}
-                  openContainer={openNested}
+                  openItem={openNested}
                   reorder={reorderPacked}
                   previewReorder={previewReorder}
                 />
@@ -686,7 +686,7 @@ export function Editor({
                 c={c}
                 layout={packing}
                 contents={current?.contents}
-                openContainer={openNested}
+                openItem={openNested}
                 reorder={reorderPacked}
                 previewReorder={previewReorder}
                 packItem={!packingBlock && trail.length < 5 ? openPacking : undefined}
@@ -804,6 +804,7 @@ export function Editor({
               specific headset to plan its key sockets.
             </p>
           )}
+          {item?.gun && !item.mounts && <p>No configurable attachment slots.</p>}
           {item?.mounts && (
             <section className="subsection">
               <h3>
