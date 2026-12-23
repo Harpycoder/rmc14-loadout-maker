@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { PIN, roles, specialist, vendorLocations } from "./scope.mjs";
-import { readYaml, readPrototypes, resolver, expand } from "./prototypes.mjs";
+import { readYaml, readPrototypes, resolver, contents, expand } from "./prototypes.mjs";
 import { sprites } from "./sprites.mjs";
 const args = process.argv.slice(2),
   arg = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
@@ -378,6 +378,35 @@ function headsetMounts(c, id) {
 function storageData(c, size, id) {
   const storage = c.Storage;
   if (!storage) return undefined;
+  let suppliedContents;
+  if (
+    c.StorageFill?.contents?.length &&
+    !c.EntityTableContainerFill?.containers?.storagebase &&
+    !c.ContainerFill?.containers?.storagebase
+  ) {
+    let unresolved = false;
+    const entries = contents({ id, c: { StorageFill: c.StorageFill } }, () => {
+      unresolved = true;
+    });
+    const counts = new Map();
+    for (const { id: child, n, condition } of entries) {
+      const prototype = get(child);
+      if (
+        condition ||
+        !paths[child] ||
+        !prototype?.c.Item ||
+        prototype.abstract
+      )
+        unresolved = true;
+      counts.set(child, (counts.get(child) || 0) + n);
+    }
+    if (
+      !unresolved &&
+      counts.size <= 64 &&
+      [...counts.values()].every((n) => n <= 99)
+    )
+      suppliedContents = Array.from(counts, ([id, q]) => ({ id, q }));
+  }
   const fitWarnings = [];
   for (const w of storageRules(c))
     for (const k of Object.keys(w || {}))
@@ -400,6 +429,7 @@ function storageData(c, size, id) {
     warn(id + ": storage fit unverified (" + fitWarnings.join(", ") + ")");
   return {
     grid: storage.grid || [],
+    suppliedContents,
     max:
       storage.maxItemSize ||
       Object.keys(sizes)

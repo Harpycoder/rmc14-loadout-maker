@@ -152,9 +152,11 @@ try {
   for (const [slot, id] of [
     ["Suit storage", "WeaponRifleXM88"],
     ["Left pocket", "RMCPouchMagazine"],
+    ["Right pocket", "RMCPouchFirstAidPills"],
     ["Belt", "CMBeltMarine"],
     ["Back", "CMSatchelMarine"],
     ["Right hand", "CMScrewdriver"],
+    ["Left hand", "RMCKitRifleM4SPR"],
   ]) {
     await btn(slot + ": Empty").click();
     await page.getByLabel("Search items").fill(id);
@@ -178,6 +180,28 @@ try {
   await packingSprite.evaluate((img) => img.decode());
   await close();
   assert.equal(await backSlot.locator("img").getAttribute("src"), closedSprite);
+  await page.getByRole("button", { name: /^Right pocket: first-aid pouch/i }).click();
+  await page.getByText("What comes inside", { exact: true }).click();
+  const supplied = await page.locator("dialog .supplied-fill details p").allTextContents();
+  assert.equal(supplied.length, 2);
+  assert.match(supplied.join(" "), /bicaridine.*kelotane/i);
+  await btn("Add supplied contents").click();
+  await page.getByText("All supplied items are packed.", { exact: true }).waitFor();
+  assert.deepEqual((await draft()).slots.pocket2.contents, [
+    { id: "CMPacketPillsBicaridine", q: 1 },
+    { id: "CMPacketPillsKelotane", q: 1 },
+  ]);
+  assert.equal(await btn("Add supplied contents").isDisabled(), true);
+  await close();
+  await page.getByRole("button", { name: /^Left hand: M4SPR marksman kit$/i }).click();
+  await page.getByText("0/24 cells", { exact: true }).waitFor();
+  await btn("Add supplied contents").click();
+  await page.getByText("24/24 cells", { exact: true }).waitFor();
+  assert.deepEqual(
+    (await draft()).hands.left.contents,
+    catalog.items.RMCKitRifleM4SPR.storage.suppliedContents,
+  );
+  await close();
   await importRiflemanFixture();
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();
   await page.getByRole("button", { name: /^Containers \d+$/ }).click();

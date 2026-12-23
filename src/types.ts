@@ -6,6 +6,7 @@ export type Rule = {
 };
 export type Storage = {
   grid: string[];
+  suppliedContents?: Pick<Gear, "id" | "q">[];
   max: string;
   fixed?: string;
   white?: Rule;

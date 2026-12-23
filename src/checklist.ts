@@ -1,7 +1,9 @@
 import {
+  childrenOf,
   quantities,
   type Catalog,
   type Build,
+  type Gear,
   type Route,
   type Offer,
 } from "./types";
@@ -127,6 +129,20 @@ export function checklist(c: Catalog, b: Build) {
     ),
     lines = new Map<string, Line>(),
     warnings: string[] = [];
+  const filledDepth = new Map<string, number>();
+  // Collect containers before separately sourcing the contents they already supply.
+  function findFilled(g: Gear, depth: number, attached = false) {
+    const item = c.items[g.id];
+    const storage = attached ? item?.attachedStorage : item?.storage;
+    if (storage?.suppliedContents?.some(({ id }) =>
+      g.contents?.some((child) => child.id === id),
+    )) {
+      filledDepth.set(g.id, Math.min(depth, filledDepth.get(g.id) ?? Infinity));
+    }
+    for (const child of childrenOf(g)) findFilled(child, depth + 1, child === g.webbing);
+  }
+  for (const g of [...Object.values(b.slots), ...Object.values(b.hands)])
+    findFilled(g, 0);
   const candidates = Object.fromEntries(
     Object.keys(needs).map((id) => [id, routes(c, b, id)]),
   );
@@ -244,7 +260,7 @@ export function checklist(c: Catalog, b: Build) {
     );
   }
   while (true) {
-    let best: { id: string; p: Route; s: number } | undefined;
+    let best: { id: string; p: Route; s: number; depth: number } | undefined;
     for (const [id, n] of Object.entries(left)) {
       if (!n || handoff(id)) continue;
       if (!candidates[id].length) {
@@ -262,7 +278,9 @@ export function checklist(c: Catalog, b: Build) {
           ? available
           : candidates[id]) {
         const s = score(p);
-        if (!best || s < best.s) best = { id, p, s };
+        const depth = p.condition ? Infinity : filledDepth.get(id) ?? Infinity;
+        if (!best || depth < best.depth || (depth === best.depth && s < best.s))
+          best = { id, p, s, depth };
       }
     }
     if (!best) break;

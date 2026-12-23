@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Dialog, Sprite } from "./ui";
-import { canAttachWebbing, fit, fitsBootSlot } from "./packing";
+import { canAttachWebbing, fit, fitsBootSlot, planSuppliedFill } from "./packing";
 import { routes } from "./checklist";
 import { StorageGrid } from "./StorageGrid";
 import { canEquip, slotRequirement } from "./inventory";
@@ -326,6 +326,7 @@ export function Editor({
   const resultsRef = useRef<HTMLDivElement>(null);
   const packing =
     current && storage ? fit(c, current, undefined, installed) : null;
+  const supplied = !picking && current && planSuppliedFill(c, current, installed);
   return (
     <Dialog
       title={
@@ -651,6 +652,29 @@ export function Editor({
                   {packing.used}/{packing.total} cells
                 </span>
               </div>
+              {supplied && storage?.suppliedContents && (
+                <div className="supplied-fill">
+                  <button
+                    disabled={!supplied.contents || trail.length >= 5}
+                    onClick={() => {
+                      const contents = supplied.contents;
+                      if (contents)
+                        change((g) => {
+                          g.contents = structuredClone(contents);
+                        });
+                    }}
+                  >
+                    <PackageOpen size={15} /> Add supplied contents
+                  </button>
+                  {supplied.note && <small>{supplied.note}</small>}
+                  <details className="storage-rules">
+                    <summary>What comes inside</summary>
+                    {storage.suppliedContents.map(({ id, q }) => (
+                      <p key={id}>{label(itemName(c, id))} ×{q}</p>
+                    ))}
+                  </details>
+                </div>
+              )}
               <p className={packing.state === "ok" ? "fit" : "warn"}>
                 {packing.state === "ok" && <Check size={14} />} {packing.reason}
               </p>

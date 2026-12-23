@@ -4,6 +4,7 @@ import {
   type Gear,
   type Rule,
   type Item,
+  type Storage,
 } from "./types";
 export function matches(rule: Rule | undefined, item: Item) {
   if (!rule) return false;
@@ -79,6 +80,34 @@ export type Placement = {
   cells: Cell[];
 };
 
+function missingSuppliedContents(storage: Storage, contents: Gear[]) {
+  const packed = new Map<string, number>();
+  for (const { id, q } of contents) packed.set(id, (packed.get(id) ?? 0) + q);
+  return (storage.suppliedContents ?? []).flatMap(({ id, q }) => {
+    const missing = q - (packed.get(id) ?? 0);
+    return missing > 0 ? [{ id, q: missing }] : [];
+  });
+}
+
+export function planSuppliedFill(c: Catalog, container: Gear, attached = false) {
+  const item = c.items[container.id];
+  const storage = attached ? item?.attachedStorage : item?.storage;
+  if (!storage?.suppliedContents?.length) return;
+
+  const packed = container.contents ?? [];
+  const missing = missingSuppliedContents(storage, packed);
+  if (!missing.length) return { note: "All supplied items are packed." };
+
+  const contents = [...packed, ...missing];
+  if (contents.length > 64) return { note: "Too many packed entries." };
+  const layout = fit(c, container, contents, attached);
+  if (layout.state === "no" || layout.missing || !layout.total)
+    return { note: layout.reason };
+  return { contents };
+}
+
+const spawnGrids = new WeakMap<Catalog, WeakMap<Storage, string[]>>();
+
 export function fit(
   c: Catalog,
   container: Gear,
@@ -86,12 +115,75 @@ export function fit(
   attached = false,
 ) {
   const item = c.items[container.id];
-  const s = attached ? item?.attachedStorage : item?.storage;
-  const grid = cells(s?.grid || []).sort(([x, y], [u, v]) => y - v || x - u);
-  const total = grid.length,
-    fixed = s?.fixed?.split(",").map(Number);
-  const allowed = new Set(grid.map((p) => p.join(","))),
-    occupied = new Set<string>();
+  const storage = attached ? item?.attachedStorage : item?.storage;
+  let rectangles = storage?.grid ?? [];
+  if (storage?.suppliedContents?.length) {
+    let grids = spawnGrids.get(c);
+    if (!grids) {
+      grids = new WeakMap();
+      spawnGrids.set(c, grids);
+    }
+    const existing = grids.get(storage);
+    if (existing) rectangles = existing;
+    else {
+      rectangles = [...rectangles];
+      // StorageSystem.Fill.cs checks capacity when spawning each item and again
+      // when inserting it. The resulting grid survives removal of any contents.
+      for (const phase of ["spawn", "insert"] as const)
+        layoutStorage(c, container, storage.suppliedContents, storage, rectangles, phase);
+      grids.set(storage, rectangles);
+    }
+  }
+  return layoutStorage(c, container, contents, storage, rectangles);
+}
+
+function layoutStorage(
+  c: Catalog,
+  container: Gear,
+  contents: Gear[],
+  s: Storage | undefined,
+  rectangles: string[],
+  phase: "pack" | "spawn" | "insert" = "pack",
+) {
+  const item = c.items[container.id];
+  const readGrid = () =>
+    cells(rectangles).sort(([x, y], [u, v]) => y - v || x - u);
+  let grid = readGrid();
+  let allowed = new Set(grid.map((p) => p.join(",")));
+  const fixed = s?.fixed?.split(",").map(Number);
+  const occupied = new Set<string>();
+  function findAnchor(shape: Cell[], shapeRects: string[]) {
+    const locate = () =>
+      grid.find(([x, y]) =>
+        shape.every(([u, v]) => {
+          const cell = `${x + u},${y + v}`;
+          return allowed.has(cell) && !occupied.has(cell);
+        }),
+      );
+    let anchor = locate();
+    for (let tries = 0; !anchor && phase !== "pack" && tries < 3; tries++) {
+      // RMCStorageSystem.OnStorageFillItem extends the last rectangle by
+      // each shape rectangle's width and raises its top if needed.
+      for (const rect of shapeRects) {
+        const [x, , right, top] = rect.split(",").map(Number);
+        const last = rectangles.length - 1;
+        if (last < 0) rectangles.push(rect);
+        else {
+          const [left, bottom, u, v] = rectangles[last].split(",").map(Number);
+          rectangles[last] = [
+            left,
+            bottom,
+            u + right - x + 1,
+            Math.max(v, top),
+          ].join(",");
+        }
+      }
+      grid = readGrid();
+      allowed = new Set(grid.map((p) => p.join(",")));
+      anchor = locate();
+    }
+    return anchor;
+  }
   const placements: Placement[] = [];
   const limits = (s?.limits || []).map((rule) => ({ ...rule, stored: 0 }));
   let used = 0,
@@ -101,7 +193,7 @@ export function fit(
   const weight = (key: string) => c.sizes[key]?.weight;
   for (const [index, g] of contents.entries()) {
     const i = c.items[g.id];
-    if (!s || !i || !total) {
+    if (!s || !i || (!grid.length && phase === "pack")) {
       uncertain ||= i ? "Missing storage grid" : "Missing item";
       missing += g.q;
       continue;
@@ -134,15 +226,19 @@ export function fit(
       missing += g.q;
       continue;
     }
-    const rects = fixed
+    const rects = (fixed
       ? [`0,0,${fixed[0] - 1},${fixed[1] - 1}`]
       : accessory
         ? i.shape || c.sizes[accessory.size]?.shape
-        : i.shape || c.sizes[i.size]?.shape;
-    const shape = cells(rects || []);
+        : i.shape || c.sizes[i.size]?.shape) ?? [];
+    const shape = cells(rects);
     if (!shape.length) {
       uncertain ||= "Unknown item shape";
       missing += g.q;
+      continue;
+    }
+    if (phase === "spawn") {
+      findAnchor(shape, rects);
       continue;
     }
     // RMC14 scans from the bottom left without rotating the item on insertion.
@@ -156,12 +252,7 @@ export function fit(
         missing += g.q - copy;
         break;
       }
-      const anchor = grid.find(([x, y]) =>
-        shape.every(([u, v]) => {
-          const cell = `${x + u},${y + v}`;
-          return allowed.has(cell) && !occupied.has(cell);
-        }),
-      );
+      const anchor = findAnchor(shape, rects);
       if (!anchor) {
         issue ||= "No open space for this item";
         missing += g.q - copy;
@@ -177,7 +268,11 @@ export function fit(
       used += positions.length;
     }
   }
-  uncertain ||= s?.warnings.join(", ") || "";
+  const warnings = s?.suppliedContents && !missingSuppliedContents(s, contents).length
+    ? s.warnings.filter((warning) => warning !== "StorageFill")
+    : s?.warnings;
+  uncertain ||= warnings?.join(", ") || "";
+  const total = grid.length;
   // Runtime fills, skills or unknown rules can change an otherwise valid layout.
   const state = issue ? "no" : uncertain || !total ? "unknown" : "ok";
   const reason =

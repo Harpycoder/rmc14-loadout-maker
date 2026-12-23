@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolver, expand } from "../scripts/prototypes.mjs";
 import { PIN } from "../scripts/scope.mjs";
 import {
+  emptyBuild,
   issuedBuild,
   gear,
   gearIcon,
@@ -23,7 +24,7 @@ import { canEquip } from "../src/inventory";
 import { prepBuild } from "../src/presets";
 import { decode, encode } from "../src/share";
 import { checklist, pickupAccess, routes } from "../src/checklist";
-import { canAttachWebbing, fit, footprintEdges } from "../src/packing";
+import { canAttachWebbing, fit, footprintEdges, planSuppliedFill } from "../src/packing";
 
 test("the screwdriver uses two backpack cells and one full toolbelt slot", () => {
   const screwdriver = gear("CMScrewdriver");
@@ -140,6 +141,79 @@ test("Almayer sources add the XM88, department tools, and legitimate SS14 items"
 });
 
 const c: Catalog = JSON.parse(readFileSync("public/data/catalog.json", "utf8"));
+test("supplied pouch contents add missing packets and keep existing gear", () => {
+  const id = "RMCPouchFirstAidPills";
+  const bicaridine = gear("CMPacketPillsBicaridine");
+  const kelotane = gear("CMPacketPillsKelotane");
+  const pouch = { ...gear(id), contents: [{ ...bicaridine, label: "BIC" }, gear("CMGauze10")] };
+  const plan = planSuppliedFill(c, pouch);
+  assert.deepEqual(c.items[id].storage?.suppliedContents, [bicaridine, kelotane]);
+  assert.deepEqual(plan?.contents, [...pouch.contents, kelotane]);
+  assert.equal(pouch.contents.length, 2);
+  const filled = { ...pouch, contents: plan!.contents };
+  assert.equal(fit(c, filled).state, "ok");
+  assert.equal(planSuppliedFill(c, filled)?.contents, undefined);
+  const full = { ...gear(id), contents: [gear(bicaridine.id, 4)] };
+  assert.match(planSuppliedFill(c, full)?.note ?? "", /No open space/);
+  assert.equal(planSuppliedFill(c, gear("CMBackpackMarine")), undefined);
+});
+test("the XM51 case supplies the entire kit in one pickup", () => {
+  const id = "RMCXM51Case";
+  const expected = [
+    gear("RMCAttachmentXM51Stock"),
+    gear("RMCWeaponShotgunXM51"),
+    gear("RMCMagazineShotgunXM51", 2),
+    gear("RMCBoxShotgunBreaching", 2),
+    gear("RMCBeltXM51"),
+  ];
+  const plan = planSuppliedFill(c, gear(id));
+  assert.deepEqual(plan?.contents, expected);
+  const b = emptyBuild(c);
+  b.hands.right = { ...gear(id), contents: plan!.contents };
+  assert.equal(fit(c, b.hands.right).missing, 0);
+  assert.deepEqual(decode(encode(b), c).build.hands.right.contents, expected);
+  const m = checklist(c, b);
+  assert.equal(m.lines.length, 1);
+  assert.equal(m.lines[0].count, 1);
+  assert.deepEqual(m.lines[0].covers, {
+    [id]: 1,
+    ...Object.fromEntries(expected.map(({ id, q }) => [id, q])),
+  });
+});
+test("factory filling expands the undersized grids while retaining slot rules", () => {
+  const id = "RMCKitRifleM4SPR";
+  const kit = gear(id);
+  assert.deepEqual(c.items[id].storage?.grid, ["0,0,9,1"]);
+  const empty = fit(c, kit);
+  assert.equal(empty.total, 24);
+  assert.deepEqual(empty.fixed, [2, 2]);
+  const plan = planSuppliedFill(c, kit);
+  assert.ok(plan?.contents);
+  const filled = fit(c, kit, plan.contents);
+  assert.equal(filled.used, 24);
+  assert.equal(filled.placements.length, 6);
+  assert.equal(filled.missing, 0);
+  assert.equal(fit(c, kit, [...plan.contents, gear("CMMagazineRifleM4SPRAP")]).missing, 1);
+
+  for (const id of [
+    "FoodContainerEgg",
+    "RMCBoxZiptie",
+    "RMCCrayonBox",
+    "RMCKitCM54C",
+    "RMCKitHonorGuard",
+    "RMCKitRifleCeremonial",
+    "RMCMOU53Case",
+    "RMCScoutSpecEquipmentCase",
+  ]) {
+    const item = gear(id);
+    const contents = planSuppliedFill(c, item)?.contents;
+    assert.ok(contents, id);
+    assert.deepEqual(contents, c.items[id].storage?.suppliedContents, id);
+    const layout = fit(c, item, contents);
+    assert.equal(layout.missing, 0, id);
+    assert.equal(layout.placements.length, contents.reduce((n, g) => n + g.q, 0), id);
+  }
+});
 test("shell storage icons follow the upstream fill thresholds", () => {
   const shell = "CMShellShotgunBuckshot";
   for (const [id, thresholds] of [
