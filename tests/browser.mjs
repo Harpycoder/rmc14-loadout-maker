@@ -210,7 +210,24 @@ try {
   await btn("Back to item").click();
   await btn("Parent container").click();
   await page.getByText("24/24 cells", { exact: true }).waitFor();
-  await btn("Remove one CMMagazineRifleM4SPRAP").click();
+  await btn("Open M4SPR AP magazine (10x24mm) in grid").first().click();
+  await btn("Move to container").click();
+  const transferDestination = btn("Left pocket · Magazine pouch");
+  await transferDestination.locator("img").evaluate((img) => img.decode());
+  await transferDestination.click();
+  await page.getByText("20/24 cells", { exact: true }).waitFor();
+  const transferred = await draft();
+  assert.deepEqual(transferred.slots.pocket1.contents, [
+    { id: "CMMagazineRifleM4SPRAP", q: 1 },
+  ]);
+  assert.equal(
+    transferred.hands.left.contents.filter((g) => g.id === "CMMagazineRifleM4SPRAP").reduce((n, g) => n + g.q, 0),
+    1,
+  );
+  assert.ok(catalog.paths.CMMagazineRifleM4SPRAP.some((route) =>
+    route.offer === transferred.sources.CMMagazineRifleM4SPRAP &&
+    route.chain.at(-2) === "RMCKitRifleM4SPR",
+  ));
   assert.equal(await btn("Add one CMMagazineRifleM4SPRAP").isDisabled(), true);
   assert.equal(await btn("Add supplied contents").isEnabled(), true);
   await btn("Replace item").click();

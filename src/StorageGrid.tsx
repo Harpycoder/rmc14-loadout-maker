@@ -26,7 +26,7 @@ export function StorageGrid({
   c: Catalog;
   layout: ReturnType<typeof fit>;
   openItem?: (index: number, copy: number) => void;
-  inspectItem?: (gear: Gear) => boolean;
+  inspectItem?: (gear: Gear, index: number) => boolean;
   packItem?: () => void;
   contents?: Gear[];
   reorder?: (from: Position, to?: Position) => void;
@@ -282,7 +282,7 @@ export function StorageGrid({
                     />
                   );
                 })}
-                {openItem && (item?.gun || item?.storage || (packed && inspectItem?.(packed))) ? (
+                {openItem && (item?.gun || item?.storage || (packed && inspectItem?.(packed, index))) ? (
                   <button
                     {...interaction}
                     style={style}

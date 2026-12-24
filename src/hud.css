@@ -153,6 +153,24 @@ button:hover {
   padding: 3px 5px;
   font-size: inherit;
 }
+.transfer-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.transfer-targets button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 76px;
+  max-width: 150px;
+}
+.transfer-targets .sprite,
+.transfer-targets img {
+  width: 42px;
+  height: 42px;
+}
 .supplied-fill {
   margin: 10px 0;
 }

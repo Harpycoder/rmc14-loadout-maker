@@ -24,6 +24,7 @@ import {
   itemLabelLimit,
   hands,
   itemName,
+  loadoutLocations,
   label,
   slots,
   wornWebbing,
@@ -109,7 +110,8 @@ export function Editor({
     ),
     [mount, setMount] = useState(""),
     [query, search] = useState(""),
-    [replaceSlot, setReplaceSlot] = useState("");
+    [replaceSlot, setReplaceSlot] = useState(""),
+    [choosingContainer, setChoosingContainer] = useState(false);
   const slot =
     target.group === "hands" ? hands[target.key] : slots[target.key][0];
   const top = b[target.group][target.key];
@@ -190,6 +192,7 @@ export function Editor({
     setMode("view");
     search("");
     setReplaceSlot("");
+    setChoosingContainer(false);
   };
   const [fillMode, setFillMode] = useState(false);
   const openPacking = () => {
@@ -222,6 +225,7 @@ export function Editor({
   function parentContainer() {
     const depth = trail.length - 1;
     setReplaceSlot("");
+    setChoosingContainer(false);
     setTrail(trail.slice(0, -1));
     if (packingParents.includes(depth)) {
       setPackingParents(packingParents.filter((parent) => parent !== depth));
@@ -246,14 +250,14 @@ export function Editor({
         canEquip(c, { ...b.slots, outerClothing: entry }, "suitstorage", suitStorage.id);
     });
   }
-  function equipPacked(key: string) {
-    if (!current || !equipTargets(current).includes(key)) return;
+  function movePacked(place: (next: Build, entry: Gear) => boolean) {
     const index = trail.at(-1);
     if (typeof index !== "number") return;
     const next = structuredClone(b);
     const parent = at(next[target.group][target.key], true, trail.slice(0, -1));
     const entry = parent?.contents?.[index];
     if (!parent || !entry) return;
+    if (!place(next, { ...structuredClone(entry), q: 1 })) return;
     const caseRoutes = routes(c, b, entry.id).filter(
       (route) => !route.condition && route.chain.at(-2) === parent.id,
     );
@@ -269,10 +273,53 @@ export function Editor({
       next.sources[entry.id] = planned?.key ?? preferred.offer;
       delete next.pickupEdits?.[entry.id];
     }
-    next.slots[key] = { ...structuredClone(entry), q: 1 };
     if (entry.q === 1) parent.contents!.splice(index, 1);
     else entry.q--;
     if (update(next)) parentContainer();
+  }
+  function equipPacked(key: string) {
+    if (!current || !equipTargets(current).includes(key)) return;
+    movePacked((next, entry) => {
+      next.slots[key] = entry;
+      return true;
+    });
+  }
+  type Destination = ReturnType<typeof loadoutLocations>[number];
+  const destinations = loadoutLocations(c, b).filter(({ gear, location }) => {
+    const item = c.items[gear.id];
+    return gear.q === 1 && location.trail.length < 5 &&
+      (location.trail.at(-1) === "webbing" ? item?.attachedStorage : item?.storage);
+  });
+  function canTransfer(entry: Gear, sourceTrail: GearStep[], destination: Destination) {
+    const { gear, location } = destination;
+    if (location.group === target.group && location.key === target.key) {
+      const sameParent = location.trail.length === sourceTrail.length - 1 &&
+        location.trail.every((step, i) => step === sourceTrail[i]);
+      const insideItem = location.trail.length >= sourceTrail.length &&
+        sourceTrail.every((step, i) => step === location.trail[i]);
+      if (sameParent || insideItem) return false;
+    }
+    const attached = location.trail.at(-1) === "webbing";
+    const item = c.items[gear.id];
+    const storage = attached ? item?.attachedStorage : item?.storage;
+    const contents = [...(gear.contents || []), { ...entry, q: 1 }];
+    return contents.length <= 64 &&
+      !manualPackingBlock(storage, c.items[entry.id]) &&
+      fit(c, gear, contents, attached).state === "ok";
+  }
+  function inspectPacked(entry: Gear, index: number) {
+    return equipTargets(entry).length > 0 ||
+      destinations.some((destination) => canTransfer(entry, [...trail, index], destination));
+  }
+  function transferPacked(destination: Destination) {
+    if (!current || !canTransfer(current, trail, destination)) return;
+    const { group, key, trail: steps } = destination.location;
+    movePacked((next, entry) => {
+      const container = at(next[group][key], true, steps);
+      if (!container) return false;
+      (container.contents ||= []).push(entry);
+      return true;
+    });
   }
   const quantity = (id: string, delta: number, index?: number) => {
     const next = structuredClone(current?.contents || []),
@@ -383,6 +430,9 @@ export function Editor({
   const manualWhite = storage?.afterFill ? storage.afterFill.white : storage?.white;
   const manualBlack = storage?.afterFill ? storage.afterFill.black : storage?.black;
   const packedTargets = current && typeof trail.at(-1) === "number" ? equipTargets(current) : [];
+  const transferTargets = !picking && current && typeof trail.at(-1) === "number"
+    ? destinations.filter((destination) => canTransfer(current, trail, destination))
+    : [];
   const replacement = b.slots[replaceSlot];
   return (
     <Dialog
@@ -430,7 +480,7 @@ export function Editor({
                   layout={packing}
                   contents={current?.contents}
                   openItem={openNested}
-                  inspectItem={(g) => equipTargets(g).length > 0}
+                  inspectItem={inspectPacked}
                   reorder={reorderPacked}
                   previewReorder={previewReorder}
                 />
@@ -552,6 +602,31 @@ export function Editor({
                   Equip to {slots[key][0]}
                 </button>
               ))}
+            </div>
+          )}
+          {transferTargets.length > 0 && (
+            <div className="subsection">
+              <button onClick={() => setChoosingContainer(!choosingContainer)} aria-expanded={choosingContainer}>
+                Move to container
+              </button>
+              {choosingContainer && (
+                <div className="transfer-targets">
+                  {transferTargets.map((destination) => {
+                    const name = destination.name + " · " + label(itemName(c, destination.gear.id));
+                    return (
+                      <button
+                        key={JSON.stringify(destination.location)}
+                        onClick={() => transferPacked(destination)}
+                        aria-label={name}
+                        title={name}
+                      >
+                        <Sprite c={c} id={destination.gear.id} gear={destination.gear} />
+                        <small>{destination.name}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
           {replacement && packedTargets.includes(replaceSlot) && (
@@ -762,7 +837,7 @@ export function Editor({
                 layout={packing}
                 contents={current?.contents}
                 openItem={openNested}
-                inspectItem={(g) => equipTargets(g).length > 0}
+                inspectItem={inspectPacked}
                 reorder={reorderPacked}
                 previewReorder={previewReorder}
                 packItem={!packingBlock && trail.length < 5 ? openPacking : undefined}
@@ -827,7 +902,7 @@ export function Editor({
                     {(c.items[g.id]?.storage ||
                       c.items[g.id]?.gun ||
                       c.items[g.id]?.filledIcon ||
-                      equipTargets(g).length > 0) && (
+                      inspectPacked(g, index)) && (
                       <button
                         className="textbtn"
                         onClick={() => openNested(index)}
