@@ -226,6 +226,40 @@ try {
   await page.getByText("All supplied items are packed.", { exact: true }).waitFor();
   assert.equal(await btn("Add one RMCBoxShotgunBreaching").isDisabled(), true);
   await close();
+  await page.getByRole("button", { name: /^Suit storage:/ }).click();
+  await btn("Unequip").click();
+  await btn("Suit: Empty").click();
+  await page.getByLabel("Search items").fill("RMCArmorM3MediumCarrier");
+  await page.locator("dialog .pick-list button").first().click();
+  await close();
+  await page.getByRole("button", { name: /^Left hand:/ }).click();
+  await btn("Replace item").click();
+  await page.getByLabel("Search items").fill("RMCPyroSpecEquipmentCase");
+  await page.locator("dialog .pick-list button").first().click();
+  await btn("Add supplied contents").click();
+  const pyro = catalog.items.RMCPyroSpecEquipmentCase;
+  await btn("Open M35 pyrotechnician armor in grid").click();
+  await btn("Equip to Suit").click();
+  await btn("Replace equipped item").waitFor();
+  assert.equal((await draft()).slots.outerClothing.id, "RMCArmorM3MediumCarrier");
+  await btn("Cancel").click();
+  assert.deepEqual((await draft()).hands.left.contents, pyro.storage.suppliedContents);
+  await btn("Equip to Suit").click();
+  await btn("Replace equipped item").click();
+  await page.getByRole("heading", { name: "Pyrotechnician equipment case", exact: true }).waitFor();
+  const equipped = await draft();
+  assert.equal(equipped.slots.outerClothing.id, "CMArmorM35");
+  assert.equal(equipped.hands.left.contents.some((g) => g.id === "CMArmorM35"), false);
+  assert.equal(
+    catalog.offers[equipped.sources.CMArmorM35].root,
+    "RMCPyroSpecEquipmentCase",
+  );
+  const helmet = catalog.items.CMArmorHelmetM35.name;
+  await btn("Open " + helmet + " in grid").click();
+  await btn("Equip to Head").click();
+  await page.getByRole("heading", { name: "Pyrotechnician equipment case", exact: true }).waitFor();
+  assert.equal((await draft()).slots.head.id, "CMArmorHelmetM35");
+  await close();
   await importRiflemanFixture();
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();
   await page.getByRole("button", { name: /^Containers \d+$/ }).click();

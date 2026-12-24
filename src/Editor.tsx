@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Dialog, Sprite } from "./ui";
 import { canAttachWebbing, fit, fitsBootSlot, manualPackingBlock, planSuppliedFill } from "./packing";
-import { routes } from "./checklist";
+import { checklist, pickupAccess, routes } from "./checklist";
 import { StorageGrid } from "./StorageGrid";
 import { canEquip, slotRequirement } from "./inventory";
 import {
@@ -108,7 +108,8 @@ export function Editor({
       "view",
     ),
     [mount, setMount] = useState(""),
-    [query, search] = useState("");
+    [query, search] = useState(""),
+    [replaceSlot, setReplaceSlot] = useState("");
   const slot =
     target.group === "hands" ? hands[target.key] : slots[target.key][0];
   const top = b[target.group][target.key];
@@ -116,8 +117,8 @@ export function Editor({
     target.group === "slots" && !trail.length
       ? slotRequirement(target.key, b.slots)
       : undefined;
-  function at(root: Gear | undefined, edit = false) {
-    for (const step of trail) {
+  function at(root: Gear | undefined, edit = false, steps = trail) {
+    for (const step of steps) {
       if (!root) return;
       if (step === "webbing") {
         const webbing = wornWebbing(c, root);
@@ -188,6 +189,7 @@ export function Editor({
   const reset = () => {
     setMode("view");
     search("");
+    setReplaceSlot("");
   };
   const [fillMode, setFillMode] = useState(false);
   const openPacking = () => {
@@ -219,11 +221,58 @@ export function Editor({
   }
   function parentContainer() {
     const depth = trail.length - 1;
+    setReplaceSlot("");
     setTrail(trail.slice(0, -1));
     if (packingParents.includes(depth)) {
       setPackingParents(packingParents.filter((parent) => parent !== depth));
       openPacking();
     }
+  }
+  function equipTargets(entry: Gear) {
+    const selected = c.items[entry.id];
+    return Object.keys(slots).filter((key) => {
+      if (
+        (target.group === "slots" && key === target.key) ||
+        slotRequirement(key, b.slots) ||
+        !canEquip(c, b.slots, key, entry.id)
+      ) return false;
+      const otherGear = Object.entries(b.slots).filter(([slot]) => slot !== key);
+      if (selected?.blocksWebbing && otherGear.some(([, g]) => wornWebbing(c, g)))
+        return false;
+      if (wornWebbing(c, entry) && otherGear.some(([, g]) => c.items[g.id]?.blocksWebbing))
+        return false;
+      const suitStorage = b.slots.suitstorage;
+      return key !== "outerClothing" || !suitStorage ||
+        canEquip(c, { ...b.slots, outerClothing: entry }, "suitstorage", suitStorage.id);
+    });
+  }
+  function equipPacked(key: string) {
+    if (!current || !equipTargets(current).includes(key)) return;
+    const index = trail.at(-1);
+    if (typeof index !== "number") return;
+    const next = structuredClone(b);
+    const parent = at(next[target.group][target.key], true, trail.slice(0, -1));
+    const entry = parent?.contents?.[index];
+    if (!parent || !entry) return;
+    const caseRoutes = routes(c, b, entry.id).filter(
+      (route) => !route.condition && route.chain.at(-2) === parent.id,
+    );
+    if (caseRoutes.length) {
+      const planned = checklist(c, b).lines.find(
+        (line) => line.covers[parent.id] && caseRoutes.some((route) => route.offer === line.key),
+      );
+      const accessOrder = { self: 0, check: 1, help: 2 };
+      const preferred = caseRoutes.sort((a, d) =>
+        accessOrder[pickupAccess(c, b, c.offers[a.offer]).kind] -
+        accessOrder[pickupAccess(c, b, c.offers[d.offer]).kind],
+      )[0];
+      next.sources[entry.id] = planned?.key ?? preferred.offer;
+      delete next.pickupEdits?.[entry.id];
+    }
+    next.slots[key] = { ...structuredClone(entry), q: 1 };
+    if (entry.q === 1) parent.contents!.splice(index, 1);
+    else entry.q--;
+    if (update(next)) parentContainer();
   }
   const quantity = (id: string, delta: number, index?: number) => {
     const next = structuredClone(current?.contents || []),
@@ -330,6 +379,8 @@ export function Editor({
   const supplied = !picking && current && planSuppliedFill(c, current, installed);
   const manualWhite = storage?.afterFill ? storage.afterFill.white : storage?.white;
   const manualBlack = storage?.afterFill ? storage.afterFill.black : storage?.black;
+  const packedTargets = current && typeof trail.at(-1) === "number" ? equipTargets(current) : [];
+  const replacement = b.slots[replaceSlot];
   return (
     <Dialog
       title={
@@ -376,6 +427,7 @@ export function Editor({
                   layout={packing}
                   contents={current?.contents}
                   openItem={openNested}
+                  inspectItem={(g) => equipTargets(g).length > 0}
                   reorder={reorderPacked}
                   previewReorder={previewReorder}
                 />
@@ -489,6 +541,26 @@ export function Editor({
               />
               Preview filled tank
             </label>
+          )}
+          {packedTargets.length > 0 && (
+            <div className="actions">
+              {packedTargets.map((key) => (
+                <button key={key} onClick={() => b.slots[key] ? setReplaceSlot(key) : equipPacked(key)}>
+                  Equip to {slots[key][0]}
+                </button>
+              ))}
+            </div>
+          )}
+          {replacement && packedTargets.includes(replaceSlot) && (
+            <div className="subsection">
+              <p>Replace {label(itemName(c, replacement.id))} in {slots[replaceSlot][0]}?</p>
+              <div className="actions">
+                <button type="button" onClick={() => setReplaceSlot("")}>Cancel</button>
+                <button type="button" className="accent" onClick={() => equipPacked(replaceSlot)}>
+                  Replace equipped item
+                </button>
+              </div>
+            </div>
           )}
           {!trail.length && (
             <div className="actions">
@@ -687,6 +759,7 @@ export function Editor({
                 layout={packing}
                 contents={current?.contents}
                 openItem={openNested}
+                inspectItem={(g) => equipTargets(g).length > 0}
                 reorder={reorderPacked}
                 previewReorder={previewReorder}
                 packItem={!packingBlock && trail.length < 5 ? openPacking : undefined}
@@ -750,7 +823,8 @@ export function Editor({
                     )}
                     {(c.items[g.id]?.storage ||
                       c.items[g.id]?.gun ||
-                      c.items[g.id]?.filledIcon) && (
+                      c.items[g.id]?.filledIcon ||
+                      equipTargets(g).length > 0) && (
                       <button
                         className="textbtn"
                         onClick={() => openNested(index)}
@@ -759,7 +833,7 @@ export function Editor({
                           ? "Inspect gun"
                           : c.items[g.id].storage
                             ? "Open container"
-                            : "Inspect tank"}{" "}
+                            : "Inspect item"}{" "}
                         <ChevronRight size={12} />
                       </button>
                     )}
