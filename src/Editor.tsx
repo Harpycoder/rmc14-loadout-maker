@@ -306,6 +306,7 @@ export function Editor({
   }
   function select(id: string) {
     if (mode === "pack") {
+      if (!current) return;
       let contents = quantity(id, 1);
       if (!canPack(id, contents, fillMode)) return;
       if (fillMode) {
@@ -315,9 +316,11 @@ export function Editor({
           contents = candidate;
         }
       }
-      change((g) => {
+      const layout = fit(c, current, contents, installed);
+      const packed = change((g) => {
         g.contents = contents;
       });
+      if (packed && layout.total > 0 && layout.used === layout.total) reset();
       return;
     } else if (mode === "mount")
       change((g) => {

@@ -286,6 +286,8 @@ try {
     .click();
   await page.getByText("12/12 cells", { exact: true }).waitFor();
   assert.equal((await draft()).slots.pocket1.contents[0].q, 3);
+  await btn("Pack item").waitFor();
+  assert.equal(await page.getByLabel("Search items").count(), 0);
   await close();
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();
   await page.getByRole("button", { name: /^Right hand:/ }).click();
