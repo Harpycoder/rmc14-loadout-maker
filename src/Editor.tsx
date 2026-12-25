@@ -867,7 +867,20 @@ export function Editor({
               )}
               {(current!.contents || []).map((g, index) => (
                 <div className="packed-row" key={index}>
-                  <Sprite c={c} id={g.id} gear={g} />
+                  {(c.items[g.id]?.storage ||
+                    c.items[g.id]?.gun ||
+                    c.items[g.id]?.filledIcon ||
+                    inspectPacked(g, index)) ? (
+                    <button
+                      type="button"
+                      aria-label={"Inspect " + label(itemName(c, g.id))}
+                      onClick={() => openNested(index)}
+                    >
+                      <Sprite c={c} id={g.id} gear={g} />
+                    </button>
+                  ) : (
+                    <Sprite c={c} id={g.id} gear={g} />
+                  )}
                   <div className="grow">
                     {label(itemName(c, g.id))}
                     <ItemLabelEditor
@@ -897,22 +910,6 @@ export function Editor({
                         }
                       >
                         Split one
-                      </button>
-                    )}
-                    {(c.items[g.id]?.storage ||
-                      c.items[g.id]?.gun ||
-                      c.items[g.id]?.filledIcon ||
-                      inspectPacked(g, index)) && (
-                      <button
-                        className="textbtn"
-                        onClick={() => openNested(index)}
-                      >
-                        {c.items[g.id].gun
-                          ? "Inspect gun"
-                          : c.items[g.id].storage
-                            ? "Open container"
-                            : "Inspect item"}{" "}
-                        <ChevronRight size={12} />
                       </button>
                     )}
                   </div>
