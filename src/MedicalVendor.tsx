@@ -1,3 +1,4 @@
+import { ChevronDown, Undo2 } from "lucide-react";
 import { consumeUnpacked, returnPurchased, undoPurchase } from "./vendorInventory";
 import { useMemo, useState } from "react";
 import { checklist, pickupAccess } from "./checklist";
@@ -253,29 +254,42 @@ export function MedicalVendor({
                   const recipe = recipes[id] || [];
                   const hasPreview = offer.kind === "bundle" || recipe.some((g) => g.q > 1 || g.contents?.length);
                   return (
-                    <div key={id} className="vendor-offer">
+                    <div key={id} className="vendor-offer" data-expanded={expandedOffer === id}>
                       <div className="vendor-offer-row">
-                        <Sprite c={c} id={offer.root} />
-                        <span className="mono">{offer.points ? offer.points + " pts" : offer.stock === undefined ? "Free" : "×" + Math.max(0, offer.stock - count(id))}</span>
-                        <button aria-label={action} disabled={!!reason}
+                        <button
+                          className="vendor-take"
+                          aria-label={action}
+                          disabled={!!reason}
                           aria-expanded={choices ? expandedOffer === id : undefined}
-                          onClick={() => choices ? setExpandedOffer(expandedOffer === id ? "" : id) : take(id)}>
-                          {choices && (expandedOffer === id ? "▾ " : "▸ ")}
-                          {plannedBundle(id) ? action : name}
-                        </button>
-                        {hasPreview && <button type="button" aria-label={"Show contents of " + name}
-                          aria-expanded={expandedOffer === id}
-                          onClick={() => setExpandedOffer(expandedOffer === id ? "" : id)}>
-                          {expandedOffer === id ? "▾" : "▸"}
-                        </button>}
-                        {!!taken[id] && <button
-                          className="vendor-undo"
-                          aria-label={"Undo purchase of " + name}
-                          title="Undo the most recent purchase of this offer"
-                          onClick={() => undo(id, name)}
+                          onClick={() => choices ? setExpandedOffer(expandedOffer === id ? "" : id) : take(id)}
                         >
-                          Undo{taken[id] > 1 && " (" + taken[id] + ")"}
-                        </button>}
+                          <Sprite c={c} id={offer.root} />
+                          <span>{plannedBundle(id) ? action : name}</span>
+                          <span className="mono">
+                            {offer.points ? offer.points + " pts" : offer.stock === undefined ? "Free" : "×" + Math.max(0, offer.stock - count(id))}
+                          </span>
+                        </button>
+                        {(hasPreview || choices) && (
+                          <button
+                            className="vendor-disclosure"
+                            aria-label={(choices ? "Show variants of " : "Show contents of ") + name}
+                            aria-expanded={expandedOffer === id}
+                            onClick={() => setExpandedOffer(expandedOffer === id ? "" : id)}
+                          >
+                            <ChevronDown size={17} />
+                          </button>
+                        )}
+                        {!!taken[id] && (
+                          <button
+                            className="vendor-undo"
+                            aria-label={"Undo purchase of " + name}
+                            title={"Undo most recent purchase · " + taken[id] + " taken"}
+                            onClick={() => undo(id, name)}
+                          >
+                            <Undo2 size={15} />
+                            <span>{taken[id]}</span>
+                          </button>
+                        )}
                       </div>
                       {undoError?.id === id && <small role="alert" className="warn">{undoError.message}</small>}
                       {choices && expandedOffer === id && <div className="transfer-targets">
@@ -288,7 +302,13 @@ export function MedicalVendor({
                       </div>}
                       {hasPreview && expandedOffer === id && <ul className="vendor-contents">
                         {recipe.flatMap((g) => offer.kind !== "bundle" && g.contents?.length ? g.contents : [g])
-                          .map((g) => <li key={g.id}>{label(itemName(c, g.id))} ×{g.q}</li>)}
+                          .map((g) => (
+                            <li key={g.id}>
+                              <Sprite c={c} id={g.id} />
+                              <span>{label(itemName(c, g.id))}</span>{" "}
+                              <span className="mono">×{g.q}</span>
+                            </li>
+                          ))}
                       </ul>}
                       {reason && <small className="warn">{reason}</small>}
                     </div>
