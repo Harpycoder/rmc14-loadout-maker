@@ -37,7 +37,7 @@ const locations = [
 ];
 const vendors = locations.flatMap((location) => location.racks);
 const mandatory = "ColMarTechMedicalGear/Medical Set (Mandatory)/CMVendorBundleSquadMedicalEssentials";
-export type TrayItem = { id: number; offer: string; gear: Gear };
+export type TrayItem = { id: number; source: string; gear: Gear };
 
 export function MedicalVendor({
   c, b, open, showVendors, showTray, openVendor, close, update, tray,
@@ -346,9 +346,9 @@ export function MedicalVendor({
       </section>}
       {showTray && <section aria-label="Unpacked gear">
           <h3>Unpacked gear</h3>
-          <p>Select an item to equip or pack it.</p>
+          {!!tray.length && <p>Select an item to equip or pack it.</p>}
           <p role="status">{message}</p>
-          {!tray.length && <p>Take an offer to start laying out gear.</p>}
+          {!tray.length && <p>Removed supplied attachments appear here.</p>}
           <div className="transfer-targets">
             {tray.map(({ id, gear: g }) => (
               <button key={id} aria-haspopup="dialog" onClick={() => { setSelectedId(id); setReplace(""); setPlacementError(""); }}>
@@ -359,7 +359,7 @@ export function MedicalVendor({
           </div>
           {selected && <Dialog
             title={label(itemName(c, selected.gear.id))}
-            kicker={label(c.sources[c.offers[selected.offer].source].name)}
+            kicker={selected.source}
             onClose={() => setSelectedId(undefined)}
           >
             {placementError && <p role="alert">{placementError}</p>}

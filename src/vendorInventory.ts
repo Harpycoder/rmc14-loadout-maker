@@ -1,4 +1,4 @@
-import { childrenOf, itemName, type Build, type Catalog, type Gear } from "./types";
+import { childrenOf, suppliedMount, itemName, type Build, type Catalog, type Gear } from "./types";
 
 export function consumeUnpacked(build: Build, index: number) {
   const items = build.unpacked!;
@@ -8,7 +8,7 @@ export function consumeUnpacked(build: Build, index: number) {
 
 export function returnPurchased(build: Build, item?: Gear) {
   if (!item) return;
-  if (item.vendorOffer) {
+  if (item.vendorOffer || item.suppliedBy) {
     (build.unpacked ||= []).push(item);
     return;
   }
@@ -16,6 +16,25 @@ export function returnPurchased(build: Build, item?: Gear) {
   for (const child of item.contents || []) returnPurchased(build, child);
   for (const child of Object.values(item.attachments || {})) returnPurchased(build, child);
   if (item.webbing) returnPurchased(build, item.webbing);
+}
+
+export function detachMount(c: Catalog, draft: Build, host: Gear, key: string) {
+  if (c.items[host.id]?.mounts?.[key]?.locked) return;
+  const installed = host.attachments?.[key];
+  if (installed) {
+    returnPurchased(draft, installed);
+    delete host.attachments![key];
+    return;
+  }
+  const id = suppliedMount(c, host, key);
+  if (!id) return;
+  const part: Gear = { id, q: 1, suppliedBy: host.id };
+  if (host.vendorOffer && c.paths[id]?.some((route) => route.offer === host.vendorOffer)) {
+    part.vendorOffer = host.vendorOffer;
+    part.vendorUnit = host.vendorUnit;
+  }
+  (host.removedMounts ||= []).push(key);
+  (draft.unpacked ||= []).push(part);
 }
 
 // Work on a copy so a blocked return cannot partially dismantle a kit.
@@ -54,7 +73,7 @@ export function undoPurchase(c: Catalog, build: Build, offer: string): Build | s
     // Keep unrelated purchases, including their labels and nested gear.
     const supplied = new Map(c.items[item.id]?.storage?.suppliedContents?.map((g) => [g.id, g.q]));
     for (const child of childrenOf(item)) {
-      if (child.vendorOffer) {
+      if (child.vendorOffer || child.suppliedBy) {
         returned.push(child);
         continue;
       }

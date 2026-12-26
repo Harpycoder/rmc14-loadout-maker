@@ -162,7 +162,10 @@ export function App({
     [src, setSrc] = useState(""),
     [saved, setSaved] = useState(true);
   const tray: TrayItem[] = (b.unpacked || []).map((gear, id) => ({
-    gear, id, offer: gear.vendorOffer!,
+    gear, id,
+    source: gear.suppliedBy
+      ? "Supplied with " + itemName(c, gear.suppliedBy)
+      : label(c.sources[c.offers[gear.vendorOffer!].source].name),
   }));
   const [library, setLibrary] = useState<SavedLoadout[]>(() => {
     try {
@@ -181,11 +184,10 @@ export function App({
     }
   });
   const isMedic = b.role === "CMHospitalCorpsman";
-  const showInventory = isMedic || tray.length > 0;
   useEffect(() => {
-    if ((tab === "Vendors" && !isMedic) || (tab === "Unpacked items" && !showInventory))
+    if (tab === "Vendors" && !isMedic)
       setTab("Equipment");
-  }, [tab, isMedic, showInventory]);
+  }, [tab, isMedic]);
   const [done, setDone] = useState<string[]>(() => {
     if (!startup.resumeChecks) return [];
     try {
@@ -579,7 +581,7 @@ export function App({
               role="group"
               aria-label="Loadout editor views"
             >
-              {["Equipment", "Containers", "Guns", ...(showInventory ? ["Unpacked items"] : []), ...(isMedic ? ["Vendors"] : [])].map((name) => {
+              {["Equipment", "Containers", "Guns", "Unpacked items", ...(isMedic ? ["Vendors"] : [])].map((name) => {
                 return (
                   <button
                     aria-pressed={tab === name}
@@ -618,19 +620,17 @@ export function App({
                       : "Select a slot to edit"}
                 </span>
               </div>}
-              {showInventory && (
-                <MedicalVendor
-                  c={c}
-                  b={b}
-                  open={modal === "medical-vendors"}
-                  showVendors={tab === "Vendors"}
-                  showTray={tab === "Unpacked items"}
-                  openVendor={() => open("medical-vendors")}
-                  close={close}
-                  update={update}
-                  tray={tray}
-                />
-              )}
+              <MedicalVendor
+                c={c}
+                b={b}
+                open={modal === "medical-vendors"}
+                showVendors={isMedic && tab === "Vendors"}
+                showTray={tab === "Unpacked items"}
+                openVendor={() => open("medical-vendors")}
+                close={close}
+                update={update}
+                tray={tray}
+              />
               {tab === "Equipment" && (
                 <div className="inventory-columns">
                   <section>

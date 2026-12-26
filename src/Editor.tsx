@@ -1,5 +1,5 @@
 import { itemFilters } from "./itemFilters";
-import { consumeUnpacked, returnPurchased } from "./vendorInventory";
+import { consumeUnpacked, detachMount, returnPurchased } from "./vendorInventory";
 import { useRef, useState } from "react";
 import {
   ArrowRight,
@@ -32,6 +32,7 @@ import {
   slots,
   wornWebbing,
   mountLabel,
+  suppliedMount,
   type Build,
   type Catalog,
   type Gear,
@@ -286,7 +287,7 @@ export function Editor({
     const entry = parent?.contents?.[index];
     if (!parent || !entry) return;
     const moved = { ...structuredClone(entry), q: 1 };
-    if (!entry.vendorOffer && parent.vendorOffer && c.paths[entry.id]?.some(
+    if (!entry.vendorOffer && !entry.suppliedBy && parent.vendorOffer && c.paths[entry.id]?.some(
       (path) => path.offer === parent.vendorOffer && path.chain.at(-2) === parent.id && !path.condition,
     )) {
       moved.vendorOffer = parent.vendorOffer;
@@ -296,7 +297,7 @@ export function Editor({
     const caseRoutes = routes(c, b, entry.id).filter(
       (route) => !route.condition && route.chain.at(-2) === parent.id,
     );
-    if (!entry.vendorOffer && !parent.vendorOffer && caseRoutes.length) {
+    if (!entry.vendorOffer && !entry.suppliedBy && !parent.vendorOffer && caseRoutes.length) {
       const planned = checklist(c, b).lines.find(
         (line) => line.covers[parent.id] && caseRoutes.some((route) => route.offer === line.key),
       );
@@ -361,7 +362,7 @@ export function Editor({
           : next.find(
               (g) =>
                 g.id === id &&
-                !g.vendorOffer &&
+                !g.vendorOffer && !g.suppliedBy &&
                 !g.label &&
                 !g.filledPreview &&
                 !g.contents?.length &&
@@ -370,7 +371,7 @@ export function Editor({
             );
     if (c.items[id]?.storage)
       next.push(...Array.from({ length: delta }, () => gear(id)));
-    else if (existing && !existing.vendorOffer) existing.q += delta;
+    else if (existing && !existing.vendorOffer && !existing.suppliedBy) existing.q += delta;
     else next.push(gear(id, delta));
     return next.filter((n) => n.q > 0);
   };
@@ -435,7 +436,7 @@ export function Editor({
         returnPurchased(draft, host.webbing || undefined);
         host.webbing = installedGear;
       } else {
-        returnPurchased(draft, host.attachments?.[mount]);
+        detachMount(c, draft, host, mount);
         (host.attachments ||= {})[mount] = installedGear;
         if (mount === bootSocket) delete host.bootEmpty;
       }
@@ -590,7 +591,7 @@ export function Editor({
                 </select>
               )}
             </div>
-            {supportsTray && (b.role === "CMHospitalCorpsman" || tray.length > 0) && (
+            {supportsTray && (
               <button
                 className="unpacked-switch"
                 role="switch"
@@ -612,7 +613,7 @@ export function Editor({
                   <Sprite c={c} id={entry.gear.id} gear={entry.gear} />
                   <span>
                     <strong>{label(itemName(c, entry.gear.id))} ×{entry.gear.q}</strong>
-                    <small>{label(c.sources[c.offers[entry.offer].source].name)}</small>
+                    <small>{entry.source}</small>
                   </span>
                   <Plus size={16} />
                 </button>
@@ -1048,14 +1049,15 @@ export function Editor({
                   : "Attachment slots"}
               </h3>
               {Object.entries(item.mounts).map(([key, m]) => {
-                const starting = m.starting;
+                const starting = suppliedMount(c, current!, key);
                 const selected = current!.attachments?.[key];
                 const id = selected?.id || starting;
                 return (
                   <div className="attachment-slot" key={key}>
                     <button
                       className="mount attachment-row"
-                        aria-label={"Choose " + key + " attachment"}
+                      disabled={m.locked}
+                      aria-label={"Choose " + key + " attachment"}
                       onClick={() => {
                         setMount(key);
                         setMode("mount");
@@ -1067,19 +1069,16 @@ export function Editor({
                         <span className="eyebrow">{mountLabel(key)}</span>
                         <br />
                         {id ? label(itemName(c, id)) : "Empty"}
-                        {starting && !selected ? " · supplied" : ""}
+                        {m.locked ? " · fixed" : starting && !selected ? " · supplied" : ""}
                       </span>
-                      {(id ? <RefreshCw size={16} /> : <Plus size={16} />)}
+                      {!m.locked && (id ? <RefreshCw size={16} /> : <Plus size={16} />)}
                     </button>
-                    {selected && (
+                    {id && !m.locked && (
                       <button
                         className="attachment-undo"
                         aria-label={"Remove attachment from " + mountLabel(key)}
                         title="Remove attachment"
-                        onClick={() => change((host, draft) => {
-                          returnPurchased(draft, host.attachments?.[key]);
-                          delete host.attachments![key];
-                        })}
+                        onClick={() => change((host, draft) => detachMount(c, draft, host, key))}
                       >
                         <Undo2 size={17} />
                       </button>

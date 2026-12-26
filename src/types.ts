@@ -58,7 +58,7 @@ export type Item = {
   squadHeadset?: boolean;
   mounts?: Record<
     string,
-    { tags: string[]; starting?: string; radioKey?: boolean }
+    { tags: string[]; starting?: string; radioKey?: boolean; locked?: boolean }
   >;
 };
 export type Offer = {
@@ -118,6 +118,8 @@ export type Catalog = {
   paths: Record<string, Route[]>;
 };
 export type Gear = {
+  suppliedBy?: string;
+  removedMounts?: string[];
   vendorOffer?: string;
   vendorUnit?: number;
   label?: string;
@@ -284,6 +286,9 @@ export function loadoutLocations(
     visit(g, { group: "hands", key, trail: [] }, hands[key]);
   return locations;
 }
+export function suppliedMount(c: Catalog, host: Gear, key: string) {
+  if (!host.removedMounts?.includes(key)) return c.items[host.id]?.mounts?.[key]?.starting;
+}
 export function gunAttachments(c: Catalog, g: Gear) {
   const mounts = c.items[g.id]?.mounts || {};
   return [
@@ -295,7 +300,7 @@ export function gunAttachments(c: Catalog, g: Gear) {
     ]),
   ].flatMap((key) => {
     const selection = g.attachments?.[key],
-      id = selection?.id || mounts[key]?.starting;
+      id = selection?.id || suppliedMount(c, g, key);
     return id ? [{ key, id, supplied: !selection }] : [];
   });
 }

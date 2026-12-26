@@ -116,6 +116,19 @@ export function decode(
     if (!Object.hasOwn(c.items, g.id))
       warnings.add("Missing item retained: " + g.id);
     const out: Gear = { id: g.id, q: Number(g.q) };
+    if (g.removedMounts !== undefined) {
+      const mounts = c.items[g.id]?.mounts;
+      if (!Array.isArray(g.removedMounts) || g.removedMounts.some((key) =>
+        !identifier(key) || !mounts?.[key]?.starting || mounts[key].locked
+      )) fail("Invalid empty attachment socket.");
+      out.removedMounts = [...new Set<string>(g.removedMounts)];
+    }
+    if (g.suppliedBy !== undefined) {
+      if (!identifier(g.suppliedBy) || !Object.values(c.items[g.suppliedBy]?.mounts || {})
+        .some((mount) => mount.starting === out.id && !mount.locked))
+        fail("Invalid supplied attachment.");
+      out.suppliedBy = g.suppliedBy;
+    }
     if (g.vendorOffer !== undefined) {
       if (typeof g.vendorOffer !== "string" || !Object.hasOwn(purchases, g.vendorOffer) ||
           !c.paths[g.id]?.some((path) => path.offer === g.vendorOffer))
@@ -225,7 +238,7 @@ export function decode(
     fail("Invalid unpacked inventory.");
   const unpacked = (v.unpacked || []).map((entry: unknown) => {
     const item = parse(entry, 0);
-    if (!item.vendorOffer) fail("Missing vendor item source.");
+    if (!item.vendorOffer && !item.suppliedBy) fail("Missing vendor item source.");
     return item;
   });
   const equipment = group(v.slots, 0, slots),

@@ -463,6 +463,21 @@ try {
     .getByRole("button", { name: /Suit storage.*M54C assault rifle/i })
     .click();
   await page.getByRole("heading", { name: "Attachment slots" }).waitFor();
+  await btn("Remove attachment from Stock").click();
+  assert.equal(await btn("Remove attachment from Stock").count(), 0);
+  await close();
+  await page.reload();
+  await page.getByRole("button", { name: /^Unpacked items 1$/ }).click();
+  assert.equal(await btn("Vendors").count(), 0);
+  assert.equal((await draft()).unpacked[0].id, "RMCAttachmentM54CStockCollapsible");
+  await page.getByRole("button", { name: /^Guns [0-9]+$/ }).click();
+  await page.getByRole("button", { name: /Suit storage.*M54C assault rifle/i }).click();
+  assert.equal(await btn("Remove attachment from Stock").count(), 0);
+  await btn("Choose rmc-aslot-stock attachment").click();
+  await page.getByRole("switch", { name: "Unpacked only" }).click();
+  await page.locator("dialog .pick-list button").click();
+  assert.equal((await draft()).unpacked, undefined);
+  await btn("Remove attachment from Stock").waitFor();
   await btn("Choose rmc-aslot-rail attachment").click();
   await page.getByLabel("Search items").fill("RMCAttachmentRailFlashlight");
   await page.locator("dialog .pick-list button").first().click();

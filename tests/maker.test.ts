@@ -21,7 +21,7 @@ import {
   type Credit,
 } from "../src/types";
 import { canEquip } from "../src/inventory";
-import { undoPurchase } from "../src/vendorInventory";
+import { detachMount, undoPurchase } from "../src/vendorInventory";
 import { prepBuild } from "../src/presets";
 import { decode, encode } from "../src/share";
 import { checklist, pickupAccess, routes } from "../src/checklist";
@@ -934,4 +934,22 @@ test("undo reverses one purchase and preserves unrelated and manually packed gea
   const before = encode(b);
   assert.equal(typeof undoPurchase(c, b, bag), "string");
   assert.equal(encode(b), before);
+});
+
+test("detaching a supplied stock keeps one pickup across save and reload", () => {
+  const b = emptyBuild(c);
+  const rifle = gear("RMCWeaponRifleM54C");
+  const stock = "rmc-aslot-stock";
+  b.hands.right = rifle;
+  detachMount(c, b, rifle, stock);
+  detachMount(c, b, rifle, stock);
+  const restored = decode(encode(b), c).build;
+  assert.equal(restored.unpacked?.length, 1);
+  assert.equal(restored.unpacked?.[0].id, "RMCAttachmentM54CStockCollapsible");
+  assert.equal(gunAttachments(c, restored.hands.right).some((a) => a.key === stock), false);
+  assert.equal(checklist(c, restored).lines.length, 1);
+  const fixed = gear("CMM96SSniperRifle");
+  detachMount(c, b, fixed, "rmc-aslot-rail");
+  assert.equal(b.unpacked?.length, 1);
+  assert.ok(gunAttachments(c, fixed).some((a) => a.id === "RMCM96SIntegratedScope"));
 });

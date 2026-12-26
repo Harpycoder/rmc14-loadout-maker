@@ -605,7 +605,7 @@ for (const id of Object.keys(paths).sort()) {
           .filter(([, s]) => s.whitelist?.tags)
           .map(([k, s]) => [
             k,
-            { tags: s.whitelist.tags, starting: s.startingAttachable },
+            { tags: s.whitelist.tags, starting: s.startingAttachable, locked: s.locked || undefined },
           ]),
       ),
     },
