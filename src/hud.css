@@ -600,3 +600,33 @@ button.grid-item:focus-visible {
   object-fit: contain;
   image-rendering: pixelated;
 }
+
+.unpacked-switch {
+  background: transparent;
+  border: none;
+  padding: 6px 0;
+  gap: 10px;
+}
+.unpacked-switch span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 54px;
+  padding: 4px 7px;
+  border-radius: 20px;
+  background: #405160;
+  font-size: 12px;
+}
+.unpacked-switch span::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.unpacked-switch[aria-checked="true"] span {
+  flex-direction: row-reverse;
+  background: #87dce9;
+  color: #10212c;
+}

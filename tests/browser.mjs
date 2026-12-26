@@ -767,7 +767,7 @@ try {
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();
   await page.getByRole("button", { name: /^Back: UNMC corpsman backpack/ }).click();
   await btn("Pack item").click();
-  await page.getByLabel("Unpacked only").check();
+  await page.getByRole("switch", { name: "Unpacked only", checked: false }).click();
   await page.getByRole("button", { name: /^HF2 health analyzer ×1/ }).click();
   const medic = await draft();
   assert.equal(medic.slots.back.contents[0].id, "CMHealthAnalyzer");
@@ -863,7 +863,7 @@ try {
   await page.reload();
   await btn("Right hand: M4SPR battle rifle").click();
   await btn("Choose rmc-aslot-rail attachment").click();
-  await page.getByLabel("Unpacked only").check();
+  await page.getByRole("switch", { name: "Unpacked only", checked: false }).click();
   await page.getByRole("button", { name: /^Magnetic harness ×1/ }).click();
   const mounted = await draft();
   assert.equal(mounted.hands.right.attachments["rmc-aslot-rail"].id, "RMCAttachmentMagneticHarness");

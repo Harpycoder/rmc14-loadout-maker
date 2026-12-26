@@ -556,10 +556,15 @@ export function Editor({
               />
             </div>
             {supportsTray && (b.role === "CMHospitalCorpsman" || tray.length > 0) && (
-              <label className="export-option">
-                <input type="checkbox" checked={unpackedOnly} onChange={(e) => setUnpackedOnly(e.target.checked)} />
+              <button
+                className="unpacked-switch"
+                role="switch"
+                aria-checked={unpackedOnly}
+                onClick={() => setUnpackedOnly(!unpackedOnly)}
+              >
                 Unpacked only
-              </label>
+                <span aria-hidden="true">{unpackedOnly ? "On" : "Off"}</span>
+              </button>
             )}
             {mode === "pack" && !fromTray && (
               <label className="export-option">
