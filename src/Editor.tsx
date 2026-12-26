@@ -1,3 +1,4 @@
+import { consumeUnpacked, returnPurchased } from "./vendorInventory";
 import { useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -15,6 +16,7 @@ import { Dialog, Sprite } from "./ui";
 import { canAttachWebbing, fit, fitsBootSlot, manualPackingBlock, planSuppliedFill } from "./packing";
 import { checklist, pickupAccess, routes } from "./checklist";
 import { StorageGrid } from "./StorageGrid";
+import type { TrayItem } from "./MedicalVendor";
 import { canEquip, slotRequirement } from "./inventory";
 import {
   gear,
@@ -97,12 +99,14 @@ export function Editor({
   target,
   update,
   close,
+  tray,
 }: {
   c: Catalog;
   b: Build;
   target: Target;
   update: (b: Build) => boolean;
   close: () => void;
+  tray: TrayItem[];
 }) {
   const [trail, setTrail] = useState<GearStep[]>(target.trail || []),
     [mode, setMode] = useState<"view" | "swap" | "pack" | "mount" | "webbing">(
@@ -142,11 +146,11 @@ export function Editor({
     target.group === "slots" &&
     wornGear.some((g) => c.items[g.id]?.blocksWebbing);
   const picking = !current || mode !== "view";
-  const change = (fn: (g: Gear) => void) => {
+  const change = (fn: (g: Gear, draft: Build) => void) => {
     const next = structuredClone(b);
     const targetGear = at(next[target.group][target.key], true);
     if (!targetGear) return false;
-    fn(targetGear);
+    fn(targetGear, next);
     return update(next);
   };
   function previewReorder(
@@ -190,14 +194,17 @@ export function Editor({
   }
   const reset = () => {
     setMode("view");
+    setUnpackedOnly(false);
     search("");
     setReplaceSlot("");
     setChoosingContainer(false);
   };
   const [fillMode, setFillMode] = useState(false);
+  const [unpackedOnly, setUnpackedOnly] = useState(false);
   const openPacking = () => {
     if (packingBlock) return;
     setFillMode(false);
+    setUnpackedOnly(false);
     setMode("pack");
     search("");
   };
@@ -257,11 +264,18 @@ export function Editor({
     const parent = at(next[target.group][target.key], true, trail.slice(0, -1));
     const entry = parent?.contents?.[index];
     if (!parent || !entry) return;
-    if (!place(next, { ...structuredClone(entry), q: 1 })) return;
+    const moved = { ...structuredClone(entry), q: 1 };
+    if (!entry.vendorOffer && parent.vendorOffer && c.paths[entry.id]?.some(
+      (path) => path.offer === parent.vendorOffer && path.chain.at(-2) === parent.id && !path.condition,
+    )) {
+      moved.vendorOffer = parent.vendorOffer;
+      moved.vendorUnit = parent.vendorUnit;
+    }
+    if (!place(next, moved)) return;
     const caseRoutes = routes(c, b, entry.id).filter(
       (route) => !route.condition && route.chain.at(-2) === parent.id,
     );
-    if (caseRoutes.length) {
+    if (!entry.vendorOffer && !parent.vendorOffer && caseRoutes.length) {
       const planned = checklist(c, b).lines.find(
         (line) => line.covers[parent.id] && caseRoutes.some((route) => route.offer === line.key),
       );
@@ -280,6 +294,7 @@ export function Editor({
   function equipPacked(key: string) {
     if (!current || !equipTargets(current).includes(key)) return;
     movePacked((next, entry) => {
+      returnPurchased(next, next.slots[key]);
       next.slots[key] = entry;
       return true;
     });
@@ -329,6 +344,7 @@ export function Editor({
           : next.find(
               (g) =>
                 g.id === id &&
+                !g.vendorOffer &&
                 !g.label &&
                 !g.filledPreview &&
                 !g.contents?.length &&
@@ -337,7 +353,7 @@ export function Editor({
             );
     if (c.items[id]?.storage)
       next.push(...Array.from({ length: delta }, () => gear(id)));
-    else if (existing) existing.q += delta;
+    else if (existing && !existing.vendorOffer) existing.q += delta;
     else next.push(gear(id, delta));
     return next.filter((n) => n.q > 0);
   };
@@ -350,6 +366,27 @@ export function Editor({
     ) return false;
     const state = fit(c, current, contents, installed).state;
     return requireVerified || storage?.afterFill ? state === "ok" : state !== "no";
+  }
+  const unpackedContents = (entry: TrayItem) => [
+    ...(current?.contents || []),
+    { ...structuredClone(entry.gear), q: 1 },
+  ];
+  function selectFromTray(entry: TrayItem) {
+    if (!current) return;
+    if (mode === "mount" || mode === "webbing") {
+      if (allowed(entry.gear.id)) install(entry.gear.id, entry);
+      return;
+    }
+    const contents = unpackedContents(entry);
+    if (!canPack(entry.gear.id, contents, true)) return;
+    const next = structuredClone(b);
+    const container = at(next[target.group][target.key], true);
+    if (!container) return;
+    container.contents = contents;
+    consumeUnpacked(next, entry.id);
+    if (!update(next)) return;
+    const layout = fit(c, current, contents, installed);
+    if (layout.total > 0 && layout.used === layout.total) reset();
   }
   function select(id: string) {
     if (mode === "pack") {
@@ -369,21 +406,32 @@ export function Editor({
       });
       if (packed && layout.total > 0 && layout.used === layout.total) reset();
       return;
-    } else if (mode === "mount")
-      change((g) => {
-        (g.attachments ||= {})[mount] = gear(id);
-        if (mount === bootSocket) delete g.bootEmpty;
-      });
-    else if (mode === "webbing") {
-      change((g) => {
-        g.webbing = gear(id);
-      });
-      setTrail([...trail, "webbing"]);
+    } else if (mode === "mount" || mode === "webbing") {
+      install(id);
+      return;
     } else {
       const next = structuredClone(b);
+      returnPurchased(next, next[target.group][target.key]);
       next[target.group][target.key] = gear(id);
       update(next);
     }
+    reset();
+  }
+  function install(id: string, entry?: TrayItem) {
+    const installedGear = entry ? { ...structuredClone(entry.gear), q: 1 } : gear(id);
+    const success = change((host, draft) => {
+      if (entry) consumeUnpacked(draft, entry.id);
+      if (mode === "webbing") {
+        returnPurchased(draft, host.webbing || undefined);
+        host.webbing = installedGear;
+      } else {
+        returnPurchased(draft, host.attachments?.[mount]);
+        (host.attachments ||= {})[mount] = installedGear;
+        if (mount === bootSocket) delete host.bootEmpty;
+      }
+    });
+    if (!success) return;
+    if (mode === "webbing") setTrail([...trail, "webbing"]);
     reset();
   }
   function allowed(id: string) {
@@ -408,7 +456,13 @@ export function Editor({
     return target.group === "hands" || canEquip(c, b.slots, target.key, id);
   }
   const term = query.trim().toLowerCase();
-  const result = picking
+  const supportsTray = mode === "pack" || mode === "mount" || mode === "webbing";
+  const fromTray = supportsTray && unpackedOnly;
+  const trayResults = fromTray ? tray.filter((entry) =>
+    (itemName(c, entry.gear.id) + " " + entry.gear.id).toLowerCase().includes(term) &&
+    (mode === "pack" ? canPack(entry.gear.id, unpackedContents(entry), true) : allowed(entry.gear.id)),
+  ) : [];
+  const result = picking && !fromTray
     ? Object.keys(c.items)
         .filter(
           (id) =>
@@ -501,7 +555,13 @@ export function Editor({
                 }}
               />
             </div>
-            {mode === "pack" && (
+            {supportsTray && (b.role === "CMHospitalCorpsman" || tray.length > 0) && (
+              <label className="export-option">
+                <input type="checkbox" checked={unpackedOnly} onChange={(e) => setUnpackedOnly(e.target.checked)} />
+                Unpacked only
+              </label>
+            )}
+            {mode === "pack" && !fromTray && (
               <label className="export-option">
                 <input
                   type="checkbox"
@@ -512,7 +572,7 @@ export function Editor({
               </label>
             )}
             <div className="list-label">
-              {result.length} available {result.length === 1 ? "item" : "items"}
+              {(fromTray ? trayResults : result).length} available {(fromTray ? trayResults : result).length === 1 ? "item" : "items"}
               {current && (
                 <button className="textbtn" onClick={reset}>
                   Back to item
@@ -522,6 +582,16 @@ export function Editor({
           </div>
           <div className="picker-results" ref={resultsRef}>
             <div className="pick-list">
+              {trayResults.map((entry) => (
+                <button key={entry.id} onClick={() => selectFromTray(entry)}>
+                  <Sprite c={c} id={entry.gear.id} gear={entry.gear} />
+                  <span>
+                    <strong>{label(itemName(c, entry.gear.id))} ×{entry.gear.q}</strong>
+                    <small>{label(c.sources[c.offers[entry.offer].source].name)}</small>
+                  </span>
+                  <Plus size={16} />
+                </button>
+              ))}
               {result.slice(0, limit).map((id) => (
                 <button key={id} onClick={() => select(id)}>
                   <Sprite c={c} id={id} />
@@ -542,7 +612,8 @@ export function Editor({
                 </button>
               ))}
             </div>
-            {!result.length && (
+            {fromTray && !trayResults.length && <p>No compatible unpacked items match this search.</p>}
+            {!fromTray && !result.length && (
               <p>No matching items. Try another search or free some space.</p>
             )}
             {result.length > limit && (
@@ -653,9 +724,9 @@ export function Editor({
               <button
                 onClick={() => {
                   const next = structuredClone(b);
+                  returnPurchased(next, next[target.group][target.key]);
                   delete next[target.group][target.key];
-                  update(next);
-                  close();
+                  if (update(next)) close();
                 }}
               >
                 <Trash2 size={15} /> Unequip
@@ -681,7 +752,8 @@ export function Editor({
                   </button>
                   <button
                     onClick={() =>
-                      change((g) => {
+                      change((g, draft) => {
+                        returnPurchased(draft, webbing);
                         g.webbing = null;
                       })
                     }
@@ -736,7 +808,8 @@ export function Editor({
                   <button
                     aria-label="Empty boot socket"
                     onClick={() =>
-                      change((g) => {
+                      change((g, draft) => {
+                        returnPurchased(draft, g.attachments?.[bootSocket]);
                         if (g.attachments) delete g.attachments[bootSocket];
                         g.bootEmpty = true;
                       })
@@ -782,7 +855,8 @@ export function Editor({
                       <button
                         aria-label={"Remove visor from socket " + (index + 1)}
                         onClick={() =>
-                          change((g) => {
+                          change((g, draft) => {
+                            returnPurchased(draft, g.attachments?.[key]);
                             delete g.attachments![key];
                           })
                         }
@@ -916,7 +990,8 @@ export function Editor({
                   <button
                     aria-label={"Remove one " + g.id}
                     onClick={() =>
-                      change((p) => {
+                      change((p, draft) => {
+                        returnPurchased(draft, { ...p.contents![index], q: 1 });
                         if (--p.contents![index].q <= 0)
                           p.contents!.splice(index, 1);
                       })
@@ -994,7 +1069,8 @@ export function Editor({
                     <button
                       aria-label={"Reset " + key}
                       onClick={() =>
-                        change((g) => {
+                        change((g, draft) => {
+                          returnPurchased(draft, g.attachments?.[key]);
                           delete g.attachments![key];
                         })
                       }

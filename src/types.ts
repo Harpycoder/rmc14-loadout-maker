@@ -118,6 +118,8 @@ export type Catalog = {
   paths: Record<string, Route[]>;
 };
 export type Gear = {
+  vendorOffer?: string;
+  vendorUnit?: number;
   label?: string;
   filledPreview?: true;
   id: string;
@@ -137,6 +139,8 @@ export type Build = {
   slots: Record<string, Gear>;
   hands: Record<string, Gear>;
   sources: Record<string, string>;
+  purchases?: Record<string, number>;
+  unpacked?: Gear[];
   pickupEdits?: Record<string, PickupEdit>;
 };
 export type Credit = {

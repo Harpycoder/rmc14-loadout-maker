@@ -21,6 +21,7 @@ import {
   type Credit,
 } from "../src/types";
 import { canEquip } from "../src/inventory";
+import { undoPurchase } from "../src/vendorInventory";
 import { prepBuild } from "../src/presets";
 import { decode, encode } from "../src/share";
 import { checklist, pickupAccess, routes } from "../src/checklist";
@@ -871,4 +872,66 @@ test("malformed codes, versions, quantities, oversize and deep contents fail val
     node = child;
   }
   assert.throws(() => decode(encode(b), c), /nesting/);
+});
+
+test("purchases keep separate sources across the tray, kit contents and manual copies", () => {
+  const b = emptyBuild(c, "CMHospitalCorpsman");
+  const free = "CMVendorMedical/Field supplies/CMTraumaKit10";
+  const paid = "ColMarTechMedicalGear/Field Supplies/CMTraumaKit10";
+  const kit = "ColMarTechMedicalGear/Medical Set (Mandatory)/CMVendorBundleSquadMedicalEssentials";
+  const trauma = "CMTraumaKit10";
+  const box = gear("CMAdvFirstAidKitFilled");
+  box.contents = planSuppliedFill(c, box)!.contents;
+  b.purchases = { [free]: 1, [paid]: 1, [kit]: 1 };
+  b.unpacked = [
+    { ...gear(trauma), vendorOffer: free },
+    { ...box, vendorOffer: kit },
+    { ...gear("CMHealthAnalyzer"), vendorOffer: kit },
+  ];
+  b.hands.right = { ...gear(trauma), vendorOffer: paid };
+  const result = checklist(c, decode(encode(b), c).build);
+  assert.equal(result.lines.length, 3);
+  assert.equal(result.points.Standard, 2);
+  assert.equal(result.needs[trauma], 5);
+  assert.deepEqual(result.manual, {});
+  for (const key of [free, paid, kit]) {
+    const row = result.lines.find((line) => line.key === key)!;
+    assert.equal(row.count, 1);
+    assert.equal(row.covers[trauma], key === kit ? 3 : 1);
+  }
+  b.hands.left = gear(trauma);
+  const mixed = checklist(c, b);
+  assert.equal(mixed.manual[trauma], 1);
+  assert.equal(mixed.lines.reduce((sum, l) => sum + (l.covers[trauma] || 0), 0), 6);
+  b.pickupEdits = { [trauma]: { kind: "custom", note: "Spare" } };
+  const custom = checklist(c, b);
+  assert.deepEqual(custom.instructions, [{ id: trauma, count: 1, note: "Spare" }]);
+  assert.equal(custom.lines.length, 3);
+});
+
+test("undo reverses one purchase and preserves unrelated and manually packed gear", () => {
+  const b = emptyBuild(c, "CMHospitalCorpsman");
+  const kit = "ColMarTechMedicalGear/Field Supplies/CMTraumaKit10";
+  const bag = "ColMarTechMedicalEquipment/Backpack/CMBackpackMarineMedic";
+  const first = { ...gear("CMTraumaKit10"), vendorOffer: kit };
+  const second = { ...first, vendorUnit: 2 };
+  b.purchases = { [kit]: 2, [bag]: 1 };
+  b.slots.back = { ...gear("CMBackpackMarineMedic"), vendorOffer: bag, contents: [second] };
+  b.unpacked = [first];
+  const restored = decode(encode(b), c).build;
+  const refund = undoPurchase(c, restored, kit);
+  assert.ok(typeof refund !== "string");
+  assert.deepEqual(refund.unpacked, [first]);
+  assert.equal(refund.slots.back.contents?.length, 0);
+  assert.equal(checklist(c, refund).points.Standard, 2);
+  const withoutBag = undoPurchase(c, restored, bag);
+  assert.ok(typeof withoutBag !== "string");
+  assert.deepEqual(withoutBag.unpacked, [first, second]);
+  assert.equal(withoutBag.slots.back, undefined);
+  assert.equal(withoutBag.purchases?.[bag], undefined);
+  assert.equal(checklist(c, withoutBag).points.Standard, 4);
+  b.slots.back.contents!.push(gear("CMScrewdriver"));
+  const before = encode(b);
+  assert.equal(typeof undoPurchase(c, b, bag), "string");
+  assert.equal(encode(b), before);
 });

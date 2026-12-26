@@ -1,6 +1,5 @@
 import {
   childrenOf,
-  quantities,
   type Catalog,
   type Build,
   type Gear,
@@ -123,12 +122,48 @@ function defaultInstruction(b: Build, id: string) {
 }
 
 export function checklist(c: Catalog, b: Build) {
-  const needs = quantities(b),
-    left = Object.fromEntries(
-      Object.entries(needs).filter(([id]) => !b.pickupEdits?.[id]),
-    ),
-    lines = new Map<string, Line>(),
-    warnings: string[] = [];
+  const needs: Record<string, number> = {};
+  const manual: Record<string, number> = {};
+  const lines = new Map<string, Line>();
+  const warnings: string[] = [];
+  for (const [key, count] of Object.entries(b.purchases || {})) {
+    lines.set(key, { key, count, covers: {}, conditional: false });
+  }
+
+  // Reserve each purchased copy before matching untagged gear to kit contents.
+  function collect(g: Gear, multiplier: number) {
+    const q = g.q * multiplier;
+    needs[g.id] = (needs[g.id] || 0) + q;
+    const line = g.vendorOffer && lines.get(g.vendorOffer);
+    const counts = line ? line.covers : manual;
+    counts[g.id] = (counts[g.id] || 0) + q;
+    for (const child of childrenOf(g)) collect(child, q);
+  }
+  const roots = [...Object.values(b.slots), ...Object.values(b.hands), ...(b.unpacked || [])];
+  for (const g of roots) collect(g, 1);
+
+  // Factory contents and starting gear from a partially unpacked kit may
+  // lack individual tags. Only use the remaining guaranteed supply.
+  for (const id of Object.keys(manual)) {
+    for (const line of lines.values()) {
+      const supplied = (c.paths[id] || []).filter((p) =>
+        p.offer === line.key && !p.condition && p.chain.length > 1,
+      ).reduce((sum, p) => sum + p.n, 0);
+      const covered = line.covers[id] || 0;
+      const available = supplied * line.count - covered;
+      if (available <= 0) continue;
+      const used = Math.min(manual[id], available);
+      line.covers[id] = covered + used;
+      manual[id] -= used;
+      if (!manual[id]) {
+        delete manual[id];
+        break;
+      }
+    }
+  }
+  const left = Object.fromEntries(
+    Object.entries(manual).filter(([id]) => !b.pickupEdits?.[id]),
+  );
   const filledDepth = new Map<string, number>();
   // Collect containers before separately sourcing the contents they already supply.
   function findFilled(g: Gear, depth: number, attached = false) {
@@ -141,8 +176,7 @@ export function checklist(c: Catalog, b: Build) {
     }
     for (const child of childrenOf(g)) findFilled(child, depth + 1, child === g.webbing);
   }
-  for (const g of [...Object.values(b.slots), ...Object.values(b.hands)])
-    findFilled(g, 0);
+  for (const g of roots) findFilled(g, 0);
   const candidates = Object.fromEntries(
     Object.keys(needs).map((id) => [id, routes(c, b, id)]),
   );
@@ -220,6 +254,7 @@ export function checklist(c: Catalog, b: Build) {
     }
     for (const [extra, n] of Object.entries(extras)) {
       if (!b.pickupEdits?.[extra]) left[extra] = (left[extra] || 0) + n;
+      manual[extra] = (manual[extra] || 0) + n;
       needs[extra] = (needs[extra] || 0) + n;
       candidates[extra] ||= routes(c, b, extra);
     }
@@ -329,7 +364,7 @@ export function checklist(c: Catalog, b: Build) {
           : "Vendor point allowance exceeded",
       );
   const instructions: PickupInstruction[] = [];
-  for (const [id, count] of Object.entries(needs)) {
+  for (const [id, count] of Object.entries(manual)) {
     const edit = b.pickupEdits?.[id];
     if (edit?.kind === "custom") {
       instructions.push({ id, count, note: edit.note.trim() });
@@ -346,5 +381,6 @@ export function checklist(c: Catalog, b: Build) {
     points,
     credits,
     needs,
+    manual,
   };
 }

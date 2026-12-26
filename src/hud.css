@@ -153,6 +153,39 @@ button:hover {
   padding: 3px 5px;
   font-size: inherit;
 }
+.vendor-offer {
+  padding: 6px 0;
+}
+.vendor-offer-row {
+  display: grid;
+  grid-template-columns: 34px 52px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.vendor-offer-row .sprite,
+.vendor-offer-row img {
+  width: 30px;
+  height: 30px;
+}
+.vendor-offer-row button {
+  justify-content: flex-start;
+  text-align: left;
+}
+.vendor-offer-row .vendor-undo {
+  padding: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.vendor-offer .mono {
+  white-space: nowrap;
+}
+.vendor-offer .vendor-contents,
+.vendor-offer > small {
+  display: block;
+  margin: 4px 0 0 98px;
+  font-size: 12px;
+}
 .transfer-targets {
   display: flex;
   flex-wrap: wrap;
@@ -544,4 +577,26 @@ button.grid-item:focus-visible {
       transparent 90%
     );
   }
+}
+
+.tabs {
+  flex-wrap: wrap;
+}
+.vendor-directory summary {
+  padding: 14px 0;
+  font-weight: 700;
+  cursor: pointer;
+  border-top: 1px solid var(--line);
+}
+.vendor-directory button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  margin-bottom: 6px;
+}
+.vendor-directory img {
+  width: 36px;
+  height: 40px;
+  object-fit: contain;
+  image-rendering: pixelated;
 }

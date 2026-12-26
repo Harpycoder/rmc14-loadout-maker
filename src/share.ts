@@ -86,6 +86,16 @@ export function decode(
     !/^[a-f0-9]{40}$/.test(v.revision)
   )
     fail("Invalid build name or catalog revision.");
+  const purchases: Record<string, number> = {};
+  if (v.purchases !== undefined) {
+    if (!record(v.purchases)) fail("Invalid vendor history.");
+    for (const [offer, amount] of Object.entries(v.purchases)) {
+      if (!Object.hasOwn(c.offers, offer) || !Number.isSafeInteger(amount) ||
+          Number(amount) < 1 || Number(amount) > 10000)
+        fail("Invalid or unavailable vendor purchase.");
+      purchases[offer] = Number(amount);
+    }
+  }
   let nodes = 0;
   const warnings = new Set<string>();
   if (v.revision !== c.revision)
@@ -106,6 +116,18 @@ export function decode(
     if (!Object.hasOwn(c.items, g.id))
       warnings.add("Missing item retained: " + g.id);
     const out: Gear = { id: g.id, q: Number(g.q) };
+    if (g.vendorOffer !== undefined) {
+      if (typeof g.vendorOffer !== "string" || !Object.hasOwn(purchases, g.vendorOffer) ||
+          !c.paths[g.id]?.some((path) => path.offer === g.vendorOffer))
+        fail("Invalid vendor item source.");
+      out.vendorOffer = g.vendorOffer;
+      if (g.vendorUnit !== undefined) {
+        const unit = Number(g.vendorUnit);
+        if (!Number.isInteger(g.vendorUnit) || unit < 1 || unit > purchases[g.vendorOffer])
+          fail("Invalid purchase number.");
+        out.vendorUnit = unit;
+      }
+    }
     if (g.filledPreview === true && c.items[g.id]?.filledIcon)
       out.filledPreview = true;
     if (g.label !== undefined) {
@@ -199,6 +221,13 @@ export function decode(
     }
     return out;
   }
+  if (v.unpacked !== undefined && !Array.isArray(v.unpacked))
+    fail("Invalid unpacked inventory.");
+  const unpacked = (v.unpacked || []).map((entry: unknown) => {
+    const item = parse(entry, 0);
+    if (!item.vendorOffer) fail("Missing vendor item source.");
+    return item;
+  });
   const equipment = group(v.slots, 0, slots),
     held = group(v.hands, 0, hands);
   for (const [k, g] of Object.entries(equipment)) {
@@ -253,6 +282,8 @@ export function decode(
       slots: equipment,
       hands: held,
       sources,
+      ...(Object.keys(purchases).length && { purchases }),
+      ...(unpacked.length && { unpacked }),
       ...(Object.keys(pickupEdits).length && { pickupEdits }),
     },
     warnings: [...warnings],

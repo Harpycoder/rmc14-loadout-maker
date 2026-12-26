@@ -40,6 +40,7 @@ import {
   label,
   loadoutLocations,
   mountLabel,
+  quantities,
   slots,
   wearSlots,
   wornWebbing,
@@ -52,6 +53,7 @@ import { prepBuild } from "./presets";
 import { decode, encode } from "./share";
 import { checklist, pickupAccess, routes } from "./checklist";
 import { Editor, type Target } from "./Editor";
+import { MedicalVendor, type TrayItem } from "./MedicalVendor";
 import {
   Manifest,
   SourceIcon,
@@ -126,6 +128,7 @@ type Modal =
   | "credits"
   | "banner"
   | "checklist"
+  | "medical-vendors"
   | "rename"
   | "presets"
   | "change-role"
@@ -146,6 +149,7 @@ export function App({
     }
   });
   const [showPillContents, setShowPillContents] = useState(false);
+
   const [startup] = useState(() => initial(c)),
     [b, setBuild] = useState(startup.b),
     [notice, setNotice] = useState(startup.message),
@@ -157,6 +161,9 @@ export function App({
     [error, setError] = useState(""),
     [src, setSrc] = useState(""),
     [saved, setSaved] = useState(true);
+  const tray: TrayItem[] = (b.unpacked || []).map((gear, id) => ({
+    gear, id, offer: gear.vendorOffer!,
+  }));
   const [library, setLibrary] = useState<SavedLoadout[]>(() => {
     try {
       const value: unknown = JSON.parse(
@@ -173,6 +180,12 @@ export function App({
       return [];
     }
   });
+  const isMedic = b.role === "CMHospitalCorpsman";
+  const showInventory = isMedic || tray.length > 0;
+  useEffect(() => {
+    if ((tab === "Vendors" && !isMedic) || (tab === "Unpacked items" && !showInventory))
+      setTab("Equipment");
+  }, [tab, isMedic, showInventory]);
   const [done, setDone] = useState<string[]>(() => {
     if (!startup.resumeChecks) return [];
     try {
@@ -200,7 +213,7 @@ export function App({
         : c.items[gear.id]?.storage,
     ),
     guns = locations.filter(({ gear }) => c.items[gear.id]?.gun),
-    packed = Object.values(m.needs).reduce((a, n) => a + n, 0) - filled;
+    packed = Object.values(quantities(b)).reduce((a, n) => a + n, 0) - filled;
   const complete =
       m.lines.filter((l) => done.includes(lineKey(l))).length +
       m.instructions.filter((i) => done.includes(instructionKey(i))).length,
@@ -566,7 +579,7 @@ export function App({
               role="group"
               aria-label="Loadout editor views"
             >
-              {["Equipment", "Containers", "Guns"].map((name) => {
+              {["Equipment", "Containers", "Guns", ...(showInventory ? ["Unpacked items"] : []), ...(isMedic ? ["Vendors"] : [])].map((name) => {
                 return (
                   <button
                     aria-pressed={tab === name}
@@ -576,18 +589,20 @@ export function App({
                   >
                     {name}
                     <small>
-                      {name === "Equipment"
+                      {name === "Vendors" ? null : name === "Equipment"
                         ? filled
                         : name === "Containers"
                           ? containers.length
-                          : guns.length}
+                          : name === "Guns"
+                            ? guns.length
+                            : tray.reduce((count, entry) => count + entry.gear.q, 0)}
                     </small>
                   </button>
                 );
               })}
             </div>
             <div className="equipment-body">
-              <div className="list-label">
+              {tab !== "Unpacked items" && tab !== "Vendors" && <div className="list-label">
                 <span>
                   {tab === "Equipment"
                     ? "Equipment slots"
@@ -602,7 +617,20 @@ export function App({
                       ? "Select to edit attachments"
                       : "Select a slot to edit"}
                 </span>
-              </div>
+              </div>}
+              {showInventory && (
+                <MedicalVendor
+                  c={c}
+                  b={b}
+                  open={modal === "medical-vendors"}
+                  showVendors={tab === "Vendors"}
+                  showTray={tab === "Unpacked items"}
+                  openVendor={() => open("medical-vendors")}
+                  close={close}
+                  update={update}
+                  tray={tray}
+                />
+              )}
               {tab === "Equipment" && (
                 <div className="inventory-columns">
                   <section>
@@ -825,6 +853,7 @@ export function App({
           b={b}
           target={target}
           update={update}
+          tray={tray}
           close={() => setTarget(null)}
         />
       )}

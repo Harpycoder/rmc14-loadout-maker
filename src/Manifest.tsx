@@ -138,10 +138,10 @@ export function Manifest({
         <section className="route-settings">
           <h3>Pickup settings</h3>
           <p>
-            Source choices, instructions and hidden pickups travel with your
-            build.
+            These settings apply to manually added gear. Vendor purchases use
+            their recorded sources.
           </p>
-          {Object.keys(m.needs).map((id) => {
+          {Object.keys(m.manual).map((id) => {
             const paths = routes(c, b, id);
             const opts = [...new Set(paths.map((p) => p.offer))];
             const edit = b.pickupEdits?.[id];
