@@ -630,3 +630,13 @@ button.grid-item:focus-visible {
   background: #87dce9;
   color: #10212c;
 }
+
+.mount.attachment-row {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  text-align: left;
+}
+.attachment-row .grow {
+  flex: 1;
+}

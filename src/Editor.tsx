@@ -557,6 +557,20 @@ export function Editor({
                 <span aria-hidden="true">{unpackedOnly ? "On" : "Off"}</span>
               </button>
             )}
+            {mode === "mount" && item?.mounts?.[mount] && current?.attachments?.[mount] && (
+              <button
+                aria-label={"Reset " + mount}
+                onClick={() => {
+                  if (change((g, draft) => {
+                    returnPurchased(draft, g.attachments?.[mount]);
+                    delete g.attachments![mount];
+                  })) reset();
+                }}
+              >
+                <Trash2 size={14} />
+                {item.mounts[mount].starting ? "Restore supplied attachment" : "Remove attachment"}
+              </button>
+            )}
             <div className="list-label">
               {(fromTray ? trayResults : result).length} available {(fromTray ? trayResults : result).length === 1 ? "item" : "items"}
               {current && (
@@ -1023,17 +1037,16 @@ export function Editor({
                   : "Attachment slots"}
               </h3>
               {Object.entries(item.mounts).map(([key, m]) => (
-                <div className="mount" key={key}>
-                  <div>
-                    <span className="eyebrow">{mountLabel(key)}</span>
-                    <div>
-                      {current!.attachments?.[key]
-                        ? label(itemName(c, current!.attachments[key].id))
-                        : m.starting
-                          ? label(itemName(c, m.starting)) + " · supplied"
-                          : "Empty"}
-                    </div>
-                  </div>
+                <button
+                  key={key}
+                  className="mount attachment-row"
+                  aria-label={"Choose " + key + " attachment"}
+                  onClick={() => {
+                    setMount(key);
+                    setMode("mount");
+                    search("");
+                  }}
+                >
                   {(current!.attachments?.[key]?.id || m.starting) && (
                     <Sprite
                       c={c}
@@ -1041,30 +1054,19 @@ export function Editor({
                       className="mount-sprite"
                     />
                   )}
-                  <button
-                    aria-label={"Choose " + key + " attachment"}
-                    onClick={() => {
-                      setMount(key);
-                      setMode("mount");
-                      search("");
-                    }}
-                  >
-                    <ArrowRight size={15} />
-                  </button>
-                  {current!.attachments?.[key] && (
-                    <button
-                      aria-label={"Reset " + key}
-                      onClick={() =>
-                        change((g, draft) => {
-                          returnPurchased(draft, g.attachments?.[key]);
-                          delete g.attachments![key];
-                        })
-                      }
-                    >
-                      <RefreshCw size={14} />
-                    </button>
-                  )}
-                </div>
+                  <span className="grow">
+                    <span className="eyebrow">{mountLabel(key)}</span>
+                    <br />
+                    {current!.attachments?.[key]
+                      ? label(itemName(c, current!.attachments[key].id))
+                      : m.starting
+                        ? label(itemName(c, m.starting)) + " · supplied"
+                        : "Empty"}
+                  </span>
+                  {current!.attachments?.[key] || m.starting
+                    ? <RefreshCw size={16} />
+                    : <Plus size={16} />}
+                </button>
               ))}
             </section>
           )}
