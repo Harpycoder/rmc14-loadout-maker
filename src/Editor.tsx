@@ -1,3 +1,4 @@
+import { itemFilters } from "./itemFilters";
 import { consumeUnpacked, returnPurchased } from "./vendorInventory";
 import { useRef, useState } from "react";
 import {
@@ -217,6 +218,7 @@ export function Editor({
   }
   const reset = () => {
     setMode("view");
+    setTag("");
     setUnpackedOnly(false);
     search("");
     setReplaceSlot("");
@@ -227,6 +229,7 @@ export function Editor({
     if (packingBlock) return;
     setUnpackedOnly(false);
     setMode("pack");
+    setTag("");
     search("");
   };
   const [packingParents, setPackingParents] = useState<number[]>([]);
@@ -461,18 +464,24 @@ export function Editor({
       return false;
     return target.group === "hands" || canEquip(c, b.slots, target.key, id);
   }
+  const [tag, setTag] = useState("");
+  const showTags = mode === "pack" || mode === "swap" || !current;
   const term = query.trim().toLowerCase();
+  function matchesSearch(id: string) {
+    return (!showTags || !tag || itemFilters[tag](c.items[id], id)) &&
+      (itemName(c, id) + " " + id).toLowerCase().includes(term);
+  }
   const supportsTray = mode === "pack" || mode === "mount" || mode === "webbing";
   const fromTray = supportsTray && unpackedOnly;
   const trayResults = fromTray ? tray.filter((entry) =>
-    (itemName(c, entry.gear.id) + " " + entry.gear.id).toLowerCase().includes(term) &&
+    matchesSearch(entry.gear.id) &&
     (mode === "pack" ? canPack(entry.gear.id, unpackedContents(entry), true) : allowed(entry.gear.id)),
   ) : [];
   const result = picking && !fromTray
     ? Object.keys(c.items)
         .filter(
           (id) =>
-            (itemName(c, id) + " " + id).toLowerCase().includes(term) &&
+            matchesSearch(id) &&
             allowed(id),
         )
         .sort(
@@ -554,7 +563,7 @@ export function Editor({
               <Search size={17} />
               <input
                 autoFocus
-                placeholder="Search name or prototype ID"
+                placeholder={showTags ? "Name or ID" : "Search name or prototype ID"}
                 aria-label="Search items"
                 value={query}
                 onChange={(e) => {
@@ -564,6 +573,21 @@ export function Editor({
                     resultsRef.current.scrollTop = 0;
                 }}
               />
+              {showTags && (
+                <select
+                  className="item-filter"
+                  aria-label="Filter by item tag"
+                  value={tag}
+                  onChange={(event) => {
+                    setTag(event.target.value);
+                    setLimit(80);
+                    if (resultsRef.current) resultsRef.current.scrollTop = 0;
+                  }}
+                >
+                  <option value="">All tags</option>
+                  {Object.keys(itemFilters).map((name) => <option key={name}>{name}</option>)}
+                </select>
+              )}
             </div>
             {supportsTray && (b.role === "CMHospitalCorpsman" || tray.length > 0) && (
               <button

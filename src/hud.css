@@ -648,3 +648,18 @@ button.grid-item:focus-visible {
 .attachment-row .grow {
   flex: 1;
 }
+
+.search input[aria-label="Search items"] {
+  min-width: 0;
+  flex: 1;
+}
+.search select.item-filter {
+  width: auto;
+  max-width: 48%;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0 3px 3px 0;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+}

@@ -609,6 +609,12 @@ try {
     .waitFor();
   await page.getByRole("button", { name: /^Equipment \d+$/ }).click();
   await btn("Right hand: Empty").click();
+  const tagFilter = page.getByLabel("Filter by item tag");
+  await tagFilter.selectOption("Weapons");
+  await page.getByLabel("Search items").fill("M4SPR");
+  await page.getByRole("button", { name: /M4SPR battle rifle/i }).first().waitFor();
+  assert.equal(await page.locator(".pick-list").getByText(/M4SPR magazine/i).count(), 0);
+  await tagFilter.selectOption("");
   await pick("RMCBoxMagazineRifleM54C");
   await close();
   await page.getByRole("button", { name: /^Left hand:/ }).click();
