@@ -17,7 +17,6 @@ export function StorageGrid({
   c,
   layout: actualLayout,
   openItem,
-  inspectItem,
   packItem,
   contents: actualContents,
   reorder,
@@ -26,7 +25,6 @@ export function StorageGrid({
   c: Catalog;
   layout: ReturnType<typeof fit>;
   openItem?: (index: number, copy: number) => void;
-  inspectItem?: (gear: Gear, index: number) => boolean;
   packItem?: () => void;
   contents?: Gear[];
   reorder?: (from: Position, to?: Position) => void;
@@ -221,7 +219,6 @@ export function StorageGrid({
             const height = Math.max(...ys) - Math.min(...ys) + 1;
             const name = itemName(c, id);
             const item = c.items[id];
-            const packed = contents?.[index];
             const key = index + "-" + copy;
             const target = "item-" + key;
             const source =
@@ -282,14 +279,14 @@ export function StorageGrid({
                     />
                   );
                 })}
-                {openItem && (item?.gun || item?.storage || (packed && inspectItem?.(packed, index))) ? (
+                {openItem ? (
                   <button
                     {...interaction}
                     style={style}
                     aria-label={
-                      item.gun ? "Inspect " + name + " attachments" : "Open " + name + " in grid"
+                      item?.gun ? "Inspect " + name + " attachments" : "Open " + name + " in grid"
                     }
-                    title={item.gun ? "Inspect attachments" : name}
+                    title={item?.gun ? "Inspect attachments" : name}
                     onClick={() => openItem(index, copy)}
                   >
                     <Sprite c={c} id={id} gear={contents?.[index]} />

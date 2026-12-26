@@ -282,6 +282,10 @@ try {
   await page.getByRole("button", { name: /^Containers \d+$/ }).click();
   await page.getByRole("button", { name: /^Left pocket:/ }).click();
   await page.getByText("12/12 cells", { exact: true }).waitFor();
+  await page.locator(".packed-row button[aria-label^='Inspect ']").first().click();
+  await page.locator(".dialog-head").getByRole("button", { name: "Parent container" }).click();
+  await page.locator("button.grid-item").first().click();
+  await btn("Parent container").click();
   assert.equal(await btn("Add one CMMagazineRifleM54C").isDisabled(), true);
   await btn("Remove one CMMagazineRifleM54C").click();
   await btn("Remove one CMMagazineRifleM54C").click();

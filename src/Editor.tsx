@@ -37,6 +37,18 @@ import {
   type GearStep,
   type Rule,
 } from "./types";
+function splitCopy(contents: Gear[], index: number, copy: number) {
+  const item = contents[index];
+  const before = Math.min(copy, item.q - 1);
+  const after = item.q - before - 1;
+  contents.splice(index, 1,
+    ...(before ? [{ ...item, q: before }] : []),
+    { ...structuredClone(item), q: 1 },
+    ...(after ? [{ ...item, q: after }] : []),
+  );
+  return index + Number(before > 0);
+}
+
 function describeRule(rule?: Rule) {
   const display = (key: string) =>
     key === "Brutepack"
@@ -145,10 +157,22 @@ export function Editor({
     target.group === "slots" &&
     wornGear.some((g) => c.items[g.id]?.blocksWebbing);
   const picking = !current || mode !== "view";
+  const inspectedCopy = useRef(0);
   const change = (fn: (g: Gear, draft: Build) => void) => {
     const next = structuredClone(b);
     const targetGear = at(next[target.group][target.key], true);
     if (!targetGear) return false;
+    const index = trail.at(-1);
+    if (targetGear.q > 1 && typeof index === "number") {
+      const parent = at(next[target.group][target.key], true, trail.slice(0, -1));
+      if (!parent?.contents) return false;
+      const selected = splitCopy(parent.contents, index, inspectedCopy.current);
+      const single = parent.contents[selected];
+      fn(single, next);
+      if (!update(next)) return false;
+      if (selected !== index) setTrail([...trail.slice(0, -1), selected]);
+      return true;
+    }
     fn(targetGear, next);
     return update(next);
   };
@@ -209,21 +233,17 @@ export function Editor({
   function openNested(index: number, copy = 0) {
     const entry = current?.contents?.[index];
     if (!entry) return;
-    if (entry.q > 1) {
+    // Legacy containers need an independent path before editing their children.
+    let selected = index;
+    if (entry.q > 1 && c.items[entry.id]?.storage) {
       const opened = change((parent) => {
-        const copies = [
-          ...(copy > 0 ? [{ ...structuredClone(entry), q: copy }] : []),
-          { ...structuredClone(entry), q: 1 },
-          ...(copy < entry.q - 1
-            ? [{ ...structuredClone(entry), q: entry.q - copy - 1 }]
-            : []),
-        ];
-        parent.contents!.splice(index, 1, ...copies);
+        selected = splitCopy(parent.contents!, index, copy);
       });
       if (!opened) return;
     }
+    inspectedCopy.current = copy;
     if (mode === "pack") setPackingParents([...packingParents, trail.length]);
-    setTrail([...trail, index + Number(copy > 0)]);
+    setTrail([...trail, selected]);
     reset();
   }
   function parentContainer() {
@@ -318,10 +338,6 @@ export function Editor({
     return contents.length <= 64 &&
       !manualPackingBlock(storage, c.items[entry.id]) &&
       fit(c, gear, contents, attached).state === "ok";
-  }
-  function inspectPacked(entry: Gear, index: number) {
-    return equipTargets(entry).length > 0 ||
-      destinations.some((destination) => canTransfer(entry, [...trail, index], destination));
   }
   function transferPacked(destination: Destination) {
     if (!current || !canTransfer(current, trail, destination)) return;
@@ -529,7 +545,6 @@ export function Editor({
                   layout={packing}
                   contents={current?.contents}
                   openItem={openNested}
-                  inspectItem={inspectPacked}
                   reorder={reorderPacked}
                   previewReorder={previewReorder}
                 />
@@ -633,7 +648,7 @@ export function Editor({
             </div>
           </div>
           <ItemLabelEditor
-            key={JSON.stringify(trail)}
+            key={trail.length}
             name="Item label"
             value={current!.label}
             placeholder={item?.defaultLabel || "e.g. MB"}
@@ -904,7 +919,6 @@ export function Editor({
                 layout={packing}
                 contents={current?.contents}
                 openItem={openNested}
-                inspectItem={inspectPacked}
                 reorder={reorderPacked}
                 previewReorder={previewReorder}
                 packItem={!packingBlock && trail.length < 5 ? openPacking : undefined}
@@ -934,20 +948,13 @@ export function Editor({
               )}
               {(current!.contents || []).map((g, index) => (
                 <div className="packed-row" key={index}>
-                  {(c.items[g.id]?.storage ||
-                    c.items[g.id]?.gun ||
-                    c.items[g.id]?.filledIcon ||
-                    inspectPacked(g, index)) ? (
-                    <button
-                      type="button"
-                      aria-label={"Inspect " + label(itemName(c, g.id))}
-                      onClick={() => openNested(index)}
-                    >
-                      <Sprite c={c} id={g.id} gear={g} />
-                    </button>
-                  ) : (
+                  <button
+                    type="button"
+                    aria-label={"Inspect " + label(itemName(c, g.id))}
+                    onClick={() => openNested(index)}
+                  >
                     <Sprite c={c} id={g.id} gear={g} />
-                  )}
+                  </button>
                   <div className="grow">
                     {label(itemName(c, g.id))}
                     <ItemLabelEditor
