@@ -107,7 +107,7 @@ export function Manifest({
   );
   return (
     <Dialog
-      title="Pickup checklist"
+      title="Pickup checklist (WIP)"
       kicker={c.roles[b.role].ship}
       onClose={close}
       wide

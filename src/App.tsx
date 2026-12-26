@@ -696,7 +696,7 @@ export function App({
             <section className="panel summary">
               <header className="panel-heading">
                 <div className="panel-name">
-                  <h2>Pickup checklist</h2>
+                  <h2>Pickup checklist (WIP)</h2>
                 </div>
                 <span className="count-box">
                   {sourceIds.length + Number(m.instructions.length > 0)}
