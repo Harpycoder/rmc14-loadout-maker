@@ -296,11 +296,11 @@ try {
   assert.ok(await results.evaluate(panel => panel.scrollTop) > 0);
   assert.deepEqual(await pinned.boundingBox(), beforeScroll);
   assert.equal(await pinned.getByRole("button", { name: "Back to item" }).count(), 1);
-  await page.getByLabel("Fill with this item").check();
   await page.getByLabel("Search items").fill("CMMagazineRifleM54C");
-  await page
-    .getByRole("button", { name: /^M54C magazine \(10x24mm\)/i })
-    .click();
+  const magazinePick = page.getByRole("button", { name: /^M54C magazine \(10x24mm\)/i });
+  await magazinePick.click();
+  assert.equal((await draft()).slots.pocket1.contents[0].q, 2);
+  await magazinePick.click();
   await page.getByText("12/12 cells", { exact: true }).waitFor();
   assert.equal((await draft()).slots.pocket1.contents[0].q, 3);
   await btn("Pack item").waitFor();

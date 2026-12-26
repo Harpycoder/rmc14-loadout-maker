@@ -199,11 +199,9 @@ export function Editor({
     setReplaceSlot("");
     setChoosingContainer(false);
   };
-  const [fillMode, setFillMode] = useState(false);
   const [unpackedOnly, setUnpackedOnly] = useState(false);
   const openPacking = () => {
     if (packingBlock) return;
-    setFillMode(false);
     setUnpackedOnly(false);
     setMode("pack");
     search("");
@@ -391,15 +389,8 @@ export function Editor({
   function select(id: string) {
     if (mode === "pack") {
       if (!current) return;
-      let contents = quantity(id, 1);
-      if (!canPack(id, contents, fillMode)) return;
-      if (fillMode) {
-        for (let count = 2; count <= 99; count++) {
-          const candidate = quantity(id, count);
-          if (!canPack(id, candidate, true)) break;
-          contents = candidate;
-        }
-      }
+      const contents = quantity(id, 1);
+      if (!canPack(id, contents)) return;
       const layout = fit(c, current, contents, installed);
       const packed = change((g) => {
         g.contents = contents;
@@ -437,7 +428,7 @@ export function Editor({
   function allowed(id: string) {
     const i = c.items[id];
     if (!i.selectable || !routes(c, b, id).length) return false;
-    if (mode === "pack") return canPack(id, quantity(id, 1), fillMode);
+    if (mode === "pack") return canPack(id, quantity(id, 1));
     if (mode === "webbing")
       return canAttachWebbing(item || undefined, i) === true;
     if (mode === "mount" && Object.hasOwn(item?.visorSlots || {}, mount))
@@ -565,16 +556,6 @@ export function Editor({
                 Unpacked only
                 <span aria-hidden="true">{unpackedOnly ? "On" : "Off"}</span>
               </button>
-            )}
-            {mode === "pack" && !fromTray && (
-              <label className="export-option">
-                <input
-                  type="checkbox"
-                  checked={fillMode}
-                  onChange={(e) => setFillMode(e.target.checked)}
-                />
-                Fill with this item
-              </label>
             )}
             <div className="list-label">
               {(fromTray ? trayResults : result).length} available {(fromTray ? trayResults : result).length === 1 ? "item" : "items"}
