@@ -317,6 +317,10 @@ try {
     .getByRole("button", { name: /Suit storage.*M54C assault rifle/i })
     .click();
   await btn("Choose rmc-aslot-rail attachment").click();
+  const attachmentControls = page.locator(".picker-controls");
+  const initialPosition = await attachmentControls.boundingBox();
+  await page.locator(".picker-results").evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
+  assert.deepEqual(await attachmentControls.boundingBox(), initialPosition);
   await page.getByLabel("Search items").fill("RMCAttachmentRailFlashlight");
   await page.locator("dialog .pick-list button").first().click();
   await page.locator('dialog [data-gun-layers="4"]').waitFor();

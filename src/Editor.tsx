@@ -508,7 +508,7 @@ export function Editor({
           ? { label: installed ? "Back to clothing" : "Parent container", action: parentContainer }
           : undefined}
       wide={!!packing}
-      className={mode === "pack" ? "packing-dialog" : ""}
+      className={picking ? "packing-dialog" : ""}
     >
       {requirement && <p className="warn">{requirement}</p>}
       {picking ? (
@@ -545,7 +545,7 @@ export function Editor({
                 onChange={(e) => {
                   search(e.target.value);
                   setLimit(80);
-                  if (mode === "pack" && resultsRef.current)
+                  if (resultsRef.current)
                     resultsRef.current.scrollTop = 0;
                 }}
               />
