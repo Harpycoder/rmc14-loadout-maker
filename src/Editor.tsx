@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import { Dialog, Sprite } from "./ui";
 import { canAttachWebbing, fit, fitsBootSlot, manualPackingBlock, planSuppliedFill } from "./packing";
@@ -600,20 +601,6 @@ export function Editor({
                 <span aria-hidden="true">{unpackedOnly ? "On" : "Off"}</span>
               </button>
             )}
-            {mode === "mount" && item?.mounts?.[mount] && current?.attachments?.[mount] && (
-              <button
-                aria-label={"Reset " + mount}
-                onClick={() => {
-                  if (change((g, draft) => {
-                    returnPurchased(draft, g.attachments?.[mount]);
-                    delete g.attachments![mount];
-                  })) reset();
-                }}
-              >
-                <Trash2 size={14} />
-                {item.mounts[mount].starting ? "Restore supplied attachment" : "Remove attachment"}
-              </button>
-            )}
             <div className="list-label">
               {(fromTray ? trayResults : result).length} available {(fromTray ? trayResults : result).length === 1 ? "item" : "items"}
             </div>
@@ -1060,38 +1047,46 @@ export function Editor({
                   ? "Headset key sockets"
                   : "Attachment slots"}
               </h3>
-              {Object.entries(item.mounts).map(([key, m]) => (
-                <button
-                  key={key}
-                  className="mount attachment-row"
-                  aria-label={"Choose " + key + " attachment"}
-                  onClick={() => {
-                    setMount(key);
-                    setMode("mount");
-                    search("");
-                  }}
-                >
-                  {(current!.attachments?.[key]?.id || m.starting) && (
-                    <Sprite
-                      c={c}
-                      id={current!.attachments?.[key]?.id || m.starting!}
-                      className="mount-sprite"
-                    />
-                  )}
-                  <span className="grow">
-                    <span className="eyebrow">{mountLabel(key)}</span>
-                    <br />
-                    {current!.attachments?.[key]
-                      ? label(itemName(c, current!.attachments[key].id))
-                      : m.starting
-                        ? label(itemName(c, m.starting)) + " · supplied"
-                        : "Empty"}
-                  </span>
-                  {current!.attachments?.[key] || m.starting
-                    ? <RefreshCw size={16} />
-                    : <Plus size={16} />}
-                </button>
-              ))}
+              {Object.entries(item.mounts).map(([key, m]) => {
+                const starting = m.starting;
+                const selected = current!.attachments?.[key];
+                const id = selected?.id || starting;
+                return (
+                  <div className="attachment-slot" key={key}>
+                    <button
+                      className="mount attachment-row"
+                        aria-label={"Choose " + key + " attachment"}
+                      onClick={() => {
+                        setMount(key);
+                        setMode("mount");
+                        search("");
+                      }}
+                    >
+                      {id && <Sprite c={c} id={id} className="mount-sprite" />}
+                      <span className="grow">
+                        <span className="eyebrow">{mountLabel(key)}</span>
+                        <br />
+                        {id ? label(itemName(c, id)) : "Empty"}
+                        {starting && !selected ? " · supplied" : ""}
+                      </span>
+                      {(id ? <RefreshCw size={16} /> : <Plus size={16} />)}
+                    </button>
+                    {selected && (
+                      <button
+                        className="attachment-undo"
+                        aria-label={"Remove attachment from " + mountLabel(key)}
+                        title="Remove attachment"
+                        onClick={() => change((host, draft) => {
+                          returnPurchased(draft, host.attachments?.[key]);
+                          delete host.attachments![key];
+                        })}
+                      >
+                        <Undo2 size={17} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </section>
           )}
           {item?.ammo?.length && (

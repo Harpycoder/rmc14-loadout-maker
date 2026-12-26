@@ -711,9 +711,27 @@ button.grid-item:focus-visible {
   color: #10212c;
 }
 
-.mount.attachment-row {
-  width: 100%;
+.attachment-slot {
+  display: flex;
   margin-top: 6px;
+}
+.attachment-slot .attachment-undo {
+  flex: 0 0 44px;
+  color: var(--accent);
+  background: #263c48;
+  border-left: 0;
+  border-radius: 0 5px 5px 0;
+}
+.attachment-slot .attachment-undo:hover {
+  background: #304352;
+}
+.attachment-row:not(:only-child) {
+  border-radius: 5px 0 0 5px;
+}
+.mount.attachment-row {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 10px 12px;
   text-align: left;
 }

@@ -881,8 +881,8 @@ try {
   await page.getByRole("button", { name: /^Magnetic harness ×1/ }).click();
   const mounted = await draft();
   assert.equal(mounted.hands.right.attachments["rmc-aslot-rail"].id, "RMCAttachmentMagneticHarness");
-  await btn("Choose rmc-aslot-rail attachment").click();
-  await btn("Reset rmc-aslot-rail").click();
+  await btn("Remove attachment from Rail").click();
+  assert.equal(await btn("Remove attachment from Rail").count(), 0);
   const unmounted = await draft();
   assert.equal(unmounted.unpacked.at(-1).id, "RMCAttachmentMagneticHarness");
   assert.deepEqual(unmounted.purchases, mounted.purchases);
