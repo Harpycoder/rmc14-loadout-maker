@@ -418,6 +418,14 @@ dialog {
   background: #10161c;
   isolation: isolate;
 }
+.dialog-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dialog-head .iconbtn {
+  flex-shrink: 0;
+}
 dialog.packing-dialog[open] {
   display: flex;
   flex-direction: column;

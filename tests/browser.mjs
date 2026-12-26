@@ -295,7 +295,7 @@ try {
   await results.evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
   assert.ok(await results.evaluate(panel => panel.scrollTop) > 0);
   assert.deepEqual(await pinned.boundingBox(), beforeScroll);
-  assert.equal(await pinned.getByRole("button", { name: "Back to item" }).count(), 1);
+  assert.equal(await page.locator(".dialog-head").getByRole("button", { name: "Back to item" }).count(), 1);
   await page.getByLabel("Search items").fill("CMMagazineRifleM54C");
   const magazinePick = page.getByRole("button", { name: /^M54C magazine \(10x24mm\)/i });
   await magazinePick.click();

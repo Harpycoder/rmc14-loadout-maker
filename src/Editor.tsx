@@ -1,7 +1,6 @@
 import { consumeUnpacked, returnPurchased } from "./vendorInventory";
 import { useRef, useState } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
@@ -503,6 +502,11 @@ export function Editor({
             : "")
       }
       onClose={close}
+      back={picking
+        ? current && { label: "Back to item", action: reset }
+        : trail.length > 0
+          ? { label: installed ? "Back to clothing" : "Parent container", action: parentContainer }
+          : undefined}
       wide={!!packing}
       className={mode === "pack" ? "packing-dialog" : ""}
     >
@@ -573,11 +577,6 @@ export function Editor({
             )}
             <div className="list-label">
               {(fromTray ? trayResults : result).length} available {(fromTray ? trayResults : result).length === 1 ? "item" : "items"}
-              {current && (
-                <button className="textbtn" onClick={reset}>
-                  Back to item
-                </button>
-              )}
             </div>
           </div>
           <div className="picker-results" ref={resultsRef}>
@@ -625,12 +624,6 @@ export function Editor({
         </>
       ) : (
         <>
-          {trail.length > 0 && (
-            <button className="textbtn" onClick={parentContainer}>
-              <ArrowLeft size={15} />{" "}
-              {installed ? "Back to clothing" : "Parent container"}
-            </button>
-          )}
           <div className="item-info">
             <Sprite c={c} id={current!.id} gear={current} storageOpen={!!packing} />
             <div>

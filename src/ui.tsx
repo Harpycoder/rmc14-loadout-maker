@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { Package, X } from "lucide-react";
+import { ArrowLeft, Package, X } from "lucide-react";
 import {
   base,
   equipmentLayers,
@@ -68,6 +68,7 @@ export function Dialog({
   kicker,
   children,
   onClose,
+  back,
   wide = false,
   className = "",
 }: {
@@ -75,6 +76,7 @@ export function Dialog({
   kicker?: string;
   children: ReactNode;
   onClose: () => void;
+  back?: { label: string; action: () => void };
   wide?: boolean;
   className?: string;
 }) {
@@ -115,6 +117,11 @@ export function Dialog({
           {kicker && <span className="eyebrow">{kicker}</span>}
           <h2 id={headingId}>{title}</h2>
         </div>
+        {back && (
+          <button className="iconbtn" aria-label={back.label} title={back.label} onClick={back.action}>
+            <ArrowLeft />
+          </button>
+        )}
         <button className="iconbtn" aria-label="Close dialog" onClick={onClose}>
           <X />
         </button>
